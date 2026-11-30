@@ -109,3 +109,33 @@ test('deleting a round removes its tasks and renames the later rounds\' tasks', 
     expect($tasks)->toHaveCount(1)
         ->and($tasks->first()->name)->toBe('[UAT 1] Laporan kosong');
 });
+
+test('a cancelled finding stays on record, its task moves to Cancelled and is locked on the board', function () {
+    $item = addUatItem($this);
+    $this->patchJson("{$this->base}/items/{$item->id}/resolve", ['resolved' => true])->assertOk();
+
+    $this->patchJson("{$this->base}/items/{$item->id}/cancel", ['cancelled' => true, 'note' => ' Fitur dikeluarkan dari scope '])
+        ->assertOk()
+        ->assertJsonPath('data.sessions.0.cancelled_count', 1)
+        ->assertJsonPath('data.sessions.0.resolved_count', 0)
+        ->assertJsonPath('data.sessions.0.locations.0.items.0.is_cancelled', true)
+        ->assertJsonPath('data.sessions.0.locations.0.items.0.cancel_note', 'Fitur dikeluarkan dari scope')
+        ->assertJsonPath('data.sessions.0.locations.0.items.0.cancelled_by', $this->user->name);
+    $item->refresh();
+    expect($item->is_resolved)->toBeFalse()
+        ->and($item->task->status)->toBe('cancelled');
+
+    // Not revisable nor movable while cancelled.
+    $this->patchJson("{$this->base}/items/{$item->id}/resolve", ['resolved' => true])->assertStatus(422);
+    $this->putJson("/api/v1/project-tasks/{$item->task->id}", ['status' => 'todo'])->assertStatus(422);
+    $this->putJson("/api/v1/project-tasks/{$item->task->id}", ['status' => 'cancelled', 'position' => 10])->assertOk();
+
+    // Restored: open again, back in To Do; the note is cleared.
+    $this->patchJson("{$this->base}/items/{$item->id}/cancel", ['cancelled' => false])->assertOk()
+        ->assertJsonPath('data.sessions.0.locations.0.items.0.cancel_note', null);
+    expect($item->fresh()->task->status)->toBe('todo');
+
+    // A reason is optional.
+    $this->patchJson("{$this->base}/items/{$item->id}/cancel", ['cancelled' => true])->assertOk()
+        ->assertJsonPath('data.sessions.0.locations.0.items.0.cancel_note', null);
+});

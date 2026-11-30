@@ -149,8 +149,8 @@ class BeritaAcaraService
                 'Tanggal UAT' => $fmt($uat->date),
                 'Sesi & lokasi' => $sessions ?: '-',
                 'Peserta' => $participants ?: null,
-                'Jumlah temuan' => (string) $findings->count(),
-                'Jumlah catatan' => (string) $notes->count(),
+                'Jumlah temuan' => $findings->count().(($c = $findings->where('is_cancelled', true)->count()) ? ' ('.$c.' dibatalkan)' : ''),
+                'Jumlah catatan' => $notes->count().(($c = $notes->where('is_cancelled', true)->count()) ? ' ('.$c.' dibatalkan)' : ''),
                 'Hasil UAT' => '<strong>'.$result.'</strong>',
             ]));
 
@@ -163,7 +163,9 @@ class BeritaAcaraService
                     $where = collect([$item->feature, $item->menu])->filter()->map(fn ($v) => e($v))->implode(' › ');
                     $html .= '<tr><td>'.(++$no).'</td><td>'.($item->type === ProjectUatItem::TYPE_FINDING ? 'Temuan' : 'Catatan').'</td><td>'.($where ?: '-')
                         .($uat->locations->count() > 1 ? '<br><span style="color: #6b7280;">'.e($place($location, $i)).'</span>' : '')
-                        .'</td><td>'.e($item->description).'</td></tr>';
+                        .'</td><td>'.e($item->description)
+                        .($item->is_cancelled ? '<br><span style="color: #6b7280;"><strong>Dibatalkan</strong>'.($item->cancel_note ? ' &mdash; '.e($item->cancel_note) : '').'</span>' : '')
+                        .'</td></tr>';
                 }
             }
             $html .= '</tbody></table>';
@@ -171,7 +173,7 @@ class BeritaAcaraService
 
         $html .= match ($uat->status) {
             ProjectUatSession::STATUS_PASSED => '<p>Berdasarkan hasil UAT tersebut, PIHAK KEDUA menyatakan bahwa proyek telah diuji dan <strong>diterima (lulus UAT)</strong> sesuai dengan kebutuhan yang telah disepakati.</p>',
-            ProjectUatSession::STATUS_REVISION => '<p>Berdasarkan hasil UAT tersebut, terdapat '.$findings->count().' temuan yang akan ditindaklanjuti oleh PIHAK PERTAMA. Hasil perbaikannya akan disampaikan kepada PIHAK KEDUA untuk diperiksa kembali.</p>',
+            ProjectUatSession::STATUS_REVISION => '<p>Berdasarkan hasil UAT tersebut, terdapat '.$findings->where('is_cancelled', false)->count().' temuan yang akan ditindaklanjuti oleh PIHAK PERTAMA. Hasil perbaikannya akan disampaikan kepada PIHAK KEDUA untuk diperiksa kembali.</p>',
             default => '<p>Hasil akhir UAT akan dituangkan setelah seluruh sesi pengujian selesai dilaksanakan.</p>',
         };
 

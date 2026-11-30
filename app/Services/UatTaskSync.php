@@ -30,14 +30,19 @@ class UatTaskSync
         ProjectUatItem::TYPE_NOTE => 'medium',
     ];
 
-    /** The only statuses a UAT task can have. */
+    /** The statuses a UAT task can be moved to on the board (Cancelled is set from UAT). */
     public const STATUSES = [TaskStatus::TODO->value, TaskStatus::DONE->value];
 
     public function syncItem(ProjectUatItem $item): ProjectTask
     {
         $item->loadMissing(['session', 'location']);
         $session = $item->session;
-        $status = $item->is_resolved ? TaskStatus::DONE->value : TaskStatus::TODO->value;
+        // Cancelled findings/notes stay on the board, in Cancelled.
+        $status = match (true) {
+            (bool) $item->is_cancelled => TaskStatus::CANCELLED->value,
+            (bool) $item->is_resolved => TaskStatus::DONE->value,
+            default => TaskStatus::TODO->value,
+        };
 
         $values = [
             'project_id' => $session->project_id,

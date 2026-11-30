@@ -186,7 +186,10 @@
                                             </td>
                                             <td>{{ $item->description }}@if($item->photo_path)<br><span class="small muted">Dilampiri foto bukti</span>@endif</td>
                                             <td class="{{ $item->is_resolved ? 'ok' : 'muted' }}">
-                                                @if($item->is_resolved)
+                                                @if($item->is_cancelled)
+                                                    Dibatalkan
+                                                    @if($item->cancel_note)<br><span class="small muted">{{ $item->cancel_note }}</span>@endif
+                                                @elseif($item->is_resolved)
                                                     {{ $item->type === 'finding' ? 'Sudah direvisi' : 'Sudah diupdate' }}
                                                     @if($item->resolved_at)<br><span class="small muted">{{ $fmt($item->resolved_at->copy()->tz('Asia/Jakarta')) }}</span>@endif
                                                 @else

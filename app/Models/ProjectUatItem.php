@@ -19,7 +19,7 @@ class ProjectUatItem extends Model
 
     public const FILE_MIMES = 'jpg,jpeg,png,webp,pdf';
 
-    protected $fillable = ['project_uat_session_id', 'project_uat_location_id', 'position', 'type', 'feature', 'menu', 'description', 'is_resolved', 'resolved_at', 'resolved_by', 'photo_path', 'photo_name', 'photo_kind', 'evidence_path', 'evidence_name', 'evidence_kind'];
+    protected $fillable = ['project_uat_session_id', 'project_uat_location_id', 'position', 'type', 'feature', 'menu', 'description', 'is_resolved', 'resolved_at', 'resolved_by', 'is_cancelled', 'cancelled_at', 'cancelled_by', 'cancel_note', 'photo_path', 'photo_name', 'photo_kind', 'evidence_path', 'evidence_name', 'evidence_kind'];
 
     /** Each finding/note shows up on the project board (To Do / Done). */
     protected static function booted(): void
@@ -35,12 +35,17 @@ class ProjectUatItem extends Model
 
     protected function casts(): array
     {
-        return ['position' => 'integer', 'is_resolved' => 'boolean', 'resolved_at' => 'datetime'];
+        return ['position' => 'integer', 'is_resolved' => 'boolean', 'resolved_at' => 'datetime', 'is_cancelled' => 'boolean', 'cancelled_at' => 'datetime'];
     }
 
     public function location()
     {
         return $this->belongsTo(ProjectUatLocation::class, 'project_uat_location_id');
+    }
+
+    public function canceller()
+    {
+        return $this->belongsTo(User::class, 'cancelled_by');
     }
 
     public function resolver()
