@@ -42,6 +42,8 @@ class ProjectUatSessionResource extends JsonResource
             'notes_count' => $items->where('type', ProjectUatItem::TYPE_NOTE)->count(),
             'items_count' => $items->count(),
             'resolved_count' => $items->where('is_resolved', true)->count(),
+            // Cancelled ones stay listed but don't count towards completion.
+            'cancelled_count' => $items->where('is_cancelled', true)->count(),
             // Sessions held at the same time in different places.
             'locations' => $locations->values()->map(fn (ProjectUatLocation $location, int $index) => [
                 'id' => $location->id,
@@ -53,6 +55,7 @@ class ProjectUatSessionResource extends JsonResource
                 'findings_count' => $location->items->where('type', ProjectUatItem::TYPE_FINDING)->count(),
                 'notes_count' => $location->items->where('type', ProjectUatItem::TYPE_NOTE)->count(),
                 'resolved_count' => $location->items->where('is_resolved', true)->count(),
+                'cancelled_count' => $location->items->where('is_cancelled', true)->count(),
                 // Only the first page; the rest is fetched while scrolling
                 // (GET .../uat/locations/{id}/items?offset=&limit=).
                 'items' => $location->items->take(self::FIRST_PAGE)->map(fn (ProjectUatItem $item) => self::item($item))->values(),
@@ -90,6 +93,10 @@ class ProjectUatSessionResource extends JsonResource
             'is_resolved' => (bool) $item->is_resolved,
             'resolved_at' => $item->resolved_at,
             'resolved_by' => $item->resolver?->name,
+            'is_cancelled' => (bool) $item->is_cancelled,
+            'cancelled_at' => $item->cancelled_at,
+            'cancelled_by' => $item->canceller?->name,
+            'cancel_note' => $item->cancel_note,
             // Revision proof (next to "Sudah direvisi").
             'photo' => self::file($item->photo_path, $item->photo_name, $item->photo_kind),
             // File showing the issue, attached with the finding/note.

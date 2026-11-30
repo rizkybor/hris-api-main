@@ -4,6 +4,7 @@ use App\Models\Client;
 use App\Models\DivisionCode;
 use App\Models\Letter;
 use App\Models\Project;
+use App\Models\ProjectUatItem;
 use App\Models\ProjectUatSession;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -147,3 +148,16 @@ test('only people who may sign letters can put a scanned signature on the report
     $this->postJson("{$this->url}/export", ['kind' => 'result', 'cover' => 'none', 'report_signatory_name' => 'Andy Saputra', 'report_use_signature' => true])->assertForbidden();
     $this->postJson("{$this->url}/export", ['kind' => 'result', 'cover' => 'none', 'report_signatory_name' => 'Andy Saputra'])->assertOk();
 });
+
+test('cancelled findings/notes show as cancelled with their reason and are left out of the completion', function () {
+    $note = ProjectUatItem::where('description', 'Warna grafik')->sole();
+    $note->update(['is_cancelled' => true, 'cancelled_at' => now(), 'cancel_note' => 'Diganti fitur tema']);
+
+    $revision = uatPdfText($this->postJson("{$this->url}/export", ['kind' => 'revision', 'cover' => 'none'])->assertOk()->getContent());
+    expect($revision)->toContain('dibatalkan')->toContain('diganti fitur tema')->toContain('100%');
+
+    $result = uatPdfText($this->postJson("{$this->url}/export", ['kind' => 'result', 'cover' => 'none'])->assertOk()->getContent());
+    expect($result)->toContain('dibatalkan')->toContain('diganti fitur tema');
+
+    expect($this->getJson("{$this->url}/export-options?kind=revision")->json('data.draft.body'))->toContain('Dibatalkan');
+})->skip(fn () => ! trim((string) shell_exec('command -v pdftotext')), 'pdftotext not installed');
