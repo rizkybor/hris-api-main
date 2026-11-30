@@ -228,6 +228,7 @@ Route::prefix('v1')
             Route::put('projects/{projectId}/uat/items/{itemId}', [ProjectUatController::class, 'updateItem']);
             Route::delete('projects/{projectId}/uat/items/{itemId}', [ProjectUatController::class, 'destroyItem']);
             Route::patch('projects/{projectId}/uat/items/{itemId}/resolve', [ProjectUatController::class, 'resolveItem']);
+            Route::patch('projects/{projectId}/uat/items/{itemId}/cancel', [ProjectUatController::class, 'cancelItem']);
             Route::post('projects/{projectId}/uat/items/{itemId}/photo', [ProjectUatController::class, 'uploadItemPhoto']);
             Route::delete('projects/{projectId}/uat/items/{itemId}/photo', [ProjectUatController::class, 'deleteItemPhoto']);
 

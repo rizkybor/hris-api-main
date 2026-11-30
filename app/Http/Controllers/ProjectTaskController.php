@@ -156,7 +156,10 @@ class ProjectTaskController extends Controller implements HasMiddleware
             if ($uatTask) {
                 // A UAT task only reads To Do / Done; its text follows the
                 // finding/note and is edited in the UAT tab.
-                if (isset($request['status']) && ! in_array($request['status'], UatTaskSync::STATUSES, true)) {
+                if ($uatTask->status === TaskStatus::CANCELLED->value && isset($request['status']) && $request['status'] !== $uatTask->status) {
+                    return ResponseHelper::jsonResponse(false, 'Temuan/catatan ini dibatalkan. Pulihkan dulu di tab UAT.', null, 422);
+                }
+                if (isset($request['status']) && $request['status'] !== $uatTask->status && ! in_array($request['status'], UatTaskSync::STATUSES, true)) {
                     return ResponseHelper::jsonResponse(false, 'Task dari UAT hanya bisa berstatus To Do atau Done.', null, 422);
                 }
                 unset($request['name'], $request['description'], $request['type'], $request['color']);

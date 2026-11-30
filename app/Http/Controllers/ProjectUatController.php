@@ -43,7 +43,7 @@ class ProjectUatController extends Controller implements HasMiddleware
             new Middleware(PermissionMiddleware::using(['project-list|project-create|project-edit|project-delete']), only: ['index', 'locationItems', 'beritaAcaraOptions', 'beritaAcaraPdf']),
             new Middleware(PermissionMiddleware::using(['project-edit']), only: ['generateBeritaAcara']),
             new Middleware(PermissionMiddleware::using(['project-export']), only: ['exportOptions', 'export']),
-            new Middleware(PermissionMiddleware::using(['project-edit']), only: ['updatePlan', 'store', 'update', 'storeItem', 'updateItem', 'destroyItem', 'resolveItem', 'uploadItemPhoto', 'deleteItemPhoto']),
+            new Middleware(PermissionMiddleware::using(['project-edit']), only: ['updatePlan', 'store', 'update', 'storeItem', 'updateItem', 'destroyItem', 'resolveItem', 'cancelItem', 'uploadItemPhoto', 'deleteItemPhoto']),
             new Middleware(PermissionMiddleware::using(['project-delete']), only: ['destroy']),
         ];
     }
@@ -146,6 +146,9 @@ class ProjectUatController extends Controller implements HasMiddleware
         $findings = $items->where('type', ProjectUatItem::TYPE_FINDING)->count();
         $notes = $items->where('type', ProjectUatItem::TYPE_NOTE)->count();
         $resolved = $items->where('is_resolved', true)->count();
+        // Cancelled findings/notes are left out of the revision figures.
+        $cancelled = $items->where('is_cancelled', true)->count();
+        $active = $items->count() - $cancelled;
         $places = $uat->locations->map(fn ($place, $i) => e($place->location ?: 'Sesi '.($i + 1)))->implode(', ');
         $name = '<strong>'.e($uat->project->name).'</strong>';
 
@@ -154,9 +157,12 @@ class ProjectUatController extends Controller implements HasMiddleware
                 'Proyek' => e($uat->project->name),
                 'UAT' => 'Ke-'.$uat->round.', '.$fmt($uat->date),
                 'Jumlah temuan & catatan' => $items->count().' ('.$findings.' temuan, '.$notes.' catatan)',
-                'Sudah direvisi / diupdate' => $resolved.' dari '.$items->count(),
-                'Masih dalam proses' => (string) ($items->count() - $resolved),
+                'Sudah direvisi / diupdate' => $resolved.' dari '.$active,
+                'Masih dalam proses' => (string) ($active - $resolved),
             ];
+            if ($cancelled) {
+                $rows['Dibatalkan'] = $cancelled.' (tidak dihitung)';
+            }
 
             return '<p>Dengan hormat,</p>'
                 .'<p>Menindaklanjuti hasil User Acceptance Test (UAT) ke-'.$uat->round.' proyek '.$name.', bersama surat ini kami sampaikan laporan hasil revisi atas temuan dan catatan tersebut, dengan ringkasan sebagai berikut:</p>'
@@ -346,7 +352,7 @@ class ProjectUatController extends Controller implements HasMiddleware
 
     private function payload(Project $project): array
     {
-        $sessions = $project->uatSessions()->with(['locations.items.resolver:id,name', 'beritaAcara'])->orderBy('round')->get();
+        $sessions = $project->uatSessions()->with(['locations.items.resolver:id,name', 'locations.items.canceller:id,name', 'beritaAcara'])->orderBy('round')->get();
         $planned = $project->uat_rounds_planned;
         $done = $sessions->whereIn('status', ProjectUatSession::DONE_STATUSES)->count();
         $passed = $sessions->firstWhere('status', ProjectUatSession::STATUS_PASSED);
@@ -451,7 +457,7 @@ class ProjectUatController extends Controller implements HasMiddleware
         }
         $offset = (int) ($data['offset'] ?? 0);
         $limit = (int) ($data['limit'] ?? 10);
-        $items = $location->items()->with('resolver:id,name')->skip($offset)->take($limit)->get();
+        $items = $location->items()->with(['resolver:id,name', 'canceller:id,name'])->skip($offset)->take($limit)->get();
         $total = $location->items()->count();
 
         return ResponseHelper::jsonResponse(true, 'UAT Items Retrieved Successfully', [
@@ -580,9 +586,42 @@ class ProjectUatController extends Controller implements HasMiddleware
             return ResponseHelper::jsonResponse(false, 'UAT Item Not Found', null, 404);
         }
         $data = $request->validate(['resolved' => ['required', 'boolean']]);
+        if ($item->is_cancelled) {
+            return ResponseHelper::jsonResponse(false, 'Temuan/catatan ini dibatalkan. Pulihkan dulu sebelum menandai revisinya.', null, 422);
+        }
         $item->update($data['resolved']
             ? ['is_resolved' => true, 'resolved_at' => now(), 'resolved_by' => $request->user()?->id]
             : ['is_resolved' => false, 'resolved_at' => null, 'resolved_by' => null]);
+
+        return ResponseHelper::jsonResponse(true, 'UAT Item Updated Successfully', $this->payload($item->session->project), 200);
+    }
+
+    /**
+     * Call a finding/note off (or restore it). It stays on record with a
+     * Cancelled flag and an optional reason, instead of being deleted; a
+     * cancelled item is no longer open nor revised.
+     */
+    public function cancelItem(Request $request, string $projectId, string $itemId)
+    {
+        $item = $this->findItem($projectId, $itemId);
+        if (! $item) {
+            return ResponseHelper::jsonResponse(false, 'UAT Item Not Found', null, 404);
+        }
+        $data = $request->validate([
+            'cancelled' => ['required', 'boolean'],
+            'note' => ['nullable', 'string', 'max:1000'],
+        ]);
+        $item->update($data['cancelled']
+            ? [
+                'is_cancelled' => true,
+                'cancelled_at' => now(),
+                'cancelled_by' => $request->user()?->id,
+                'cancel_note' => filled($data['note'] ?? null) ? trim($data['note']) : null,
+                'is_resolved' => false,
+                'resolved_at' => null,
+                'resolved_by' => null,
+            ]
+            : ['is_cancelled' => false, 'cancelled_at' => null, 'cancelled_by' => null, 'cancel_note' => null]);
 
         return ResponseHelper::jsonResponse(true, 'UAT Item Updated Successfully', $this->payload($item->session->project), 200);
     }

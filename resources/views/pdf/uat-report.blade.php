@@ -11,6 +11,7 @@
         .shot-empty { width: 26mm; margin: 0.8mm 0 0; padding: 4mm 1.5mm; border: 0.5pt dashed #cbd2d9; font-size: 7.5pt; line-height: 1.3; color: #7b8794; text-align: center; }
         .shot-label { margin: 0; font-size: 7.5pt; font-weight: bold; letter-spacing: 0.4pt; text-transform: uppercase; color: #52606d; }
         .sign td { padding: 0; vertical-align: top; }
+        .cancelled { color: #7b8794; font-weight: bold; }
         .sign .line { border-top: 0.6pt solid #1f2933; display: inline-block; min-width: 55mm; padding-top: 1mm; }
     </style>
 </head>
@@ -25,10 +26,13 @@
     $findings = $items->where('type', 'finding')->count();
     $notes = $items->where('type', 'note')->count();
     $resolved = $items->where('is_resolved', true)->count();
+    // Cancelled findings/notes stay listed but are out of the count.
+    $cancelled = $items->where('is_cancelled', true)->count();
+    $active = $items->count() - $cancelled;
     $planned = $project->uat_rounds_planned;
     $placeName = fn ($place, $n) => $place->location ?: 'Sesi '.$n;
     $isRevision = $kind === 'revision';
-    $open = $items->count() - $resolved;
+    $open = $active - $resolved;
     $section = 0;
 @endphp
 
@@ -47,10 +51,10 @@
     <table class="figures">
         <tr>
             @if($isRevision)
-                <td style="width: 25%;"><p class="figure">{{ $items->count() }}</p><p class="figure-label">Temuan &amp; catatan</p></td>
+                <td style="width: 25%;"><p class="figure">{{ $active }}</p><p class="figure-label">Temuan &amp; catatan</p></td>
                 <td style="width: 25%;"><p class="figure ok">{{ $resolved }}</p><p class="figure-label">Sudah direvisi / diupdate</p></td>
                 <td style="width: 25%;"><p class="figure {{ $open ? 'warn' : '' }}">{{ $open }}</p><p class="figure-label">Masih dalam proses</p></td>
-                <td style="width: 25%;"><p class="figure">{{ $items->count() ? round($resolved / $items->count() * 100) : 0 }}%</p><p class="figure-label">Penyelesaian</p></td>
+                <td style="width: 25%;"><p class="figure">{{ $active ? round($resolved / $active * 100) : 0 }}%</p><p class="figure-label">Penyelesaian</p></td>
             @else
                 <td style="width: 25%;"><p class="figure">{{ $findings }}</p><p class="figure-label">Temuan</p></td>
                 <td style="width: 25%;"><p class="figure">{{ $notes }}</p><p class="figure-label">Catatan</p></td>
@@ -59,9 +63,10 @@
             @endif
         </tr>
     </table>
-    @if($uat->notes)
+    @if($uat->notes || $cancelled)
         <table class="facts" style="margin-top: 5mm;">
-            <tr><td class="k">Kesimpulan</td><td class="v" style="white-space: pre-line;">{{ $uat->notes }}</td></tr>
+            @if($uat->notes)<tr><td class="k">Kesimpulan</td><td class="v" style="white-space: pre-line;">{{ $uat->notes }}</td></tr>@endif
+            @if($cancelled)<tr><td class="k">Dibatalkan</td><td class="v">{{ $cancelled }} temuan/catatan dibatalkan{{ $isRevision ? ' dan tidak dihitung dalam penyelesaian' : '' }} (rinciannya ada di tabel).</td></tr>@endif
         </table>
     @endif
 
@@ -119,8 +124,13 @@
                                 @endif
                             </td>
                             <td>
-                                {{ $item->description }}
-                                @if($isRevision)
+                                <span class="{{ $item->is_cancelled ? 'muted' : '' }}">{{ $item->description }}</span>
+                                @if($item->is_cancelled)
+                                    {{-- Called off: kept on record with its reason, no photos --}}
+                                    @if(! $isRevision)
+                                        <br><span class="small cancelled">Dibatalkan</span>@if($item->cancel_note)<span class="small muted"> &mdash; {{ $item->cancel_note }}</span>@endif
+                                    @endif
+                                @elseif($isRevision)
                                     {{-- Before (from the UAT) and after (the revision proof); a missing side says why --}}
                                     @php
                                         $hasBefore = isset($photos[$item->id]['before']) || ($item->evidence_path && $item->evidence_kind === 'file');
@@ -164,8 +174,12 @@
                                 @endif
                             </td>
                             @if($isRevision)
-                                <td class="{{ $item->is_resolved ? 'ok' : 'warn' }}">
-                                    @if($item->is_resolved)
+                                <td class="{{ $item->is_cancelled ? 'cancelled' : ($item->is_resolved ? 'ok' : 'warn') }}">
+                                    @if($item->is_cancelled)
+                                        Dibatalkan
+                                        @if($item->cancelled_at)<br><span class="small muted">{{ $fmt($item->cancelled_at->copy()->tz('Asia/Jakarta'), 'd M Y') }}</span>@endif
+                                        @if($item->cancel_note)<br><span class="small muted">{{ $item->cancel_note }}</span>@endif
+                                    @elseif($item->is_resolved)
                                         {{ $item->type === 'finding' ? 'Sudah direvisi' : 'Sudah diupdate' }}
                                         @if($item->resolved_at)<br><span class="small muted">{{ $fmt($item->resolved_at->copy()->tz('Asia/Jakarta'), 'd M Y') }}</span>@endif
                                     @else
