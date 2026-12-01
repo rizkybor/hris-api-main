@@ -24,12 +24,13 @@ class CompanyAbout extends Model
     protected $table = 'company_abouts';
 
     protected $fillable = [
-        'name', 'legal_name', 'npwp', 'description', 'established_date', 'vision', 'mission', 'branches', 'address', 'email', 'phone',
+        'name', 'legal_name', 'npwp', 'kbli', 'description', 'established_date', 'vision', 'mission', 'branches', 'address', 'email', 'phone',
     ];
 
     protected $casts = [
         'established_date' => 'date',
         'mission' => 'array',
         'branches' => 'array',
+        'kbli' => 'array',
     ];
 }
