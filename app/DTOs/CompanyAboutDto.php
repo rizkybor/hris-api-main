@@ -18,7 +18,24 @@ class CompanyAboutDto
         public readonly ?string $address = null,
         public readonly ?string $email = null,
         public readonly ?string $phone = null,
+        public readonly ?array $kbli = null,
     ) {}
+
+    /**
+     * KBLI rows ({code_2020, title_2020, code_2025, title_2025}), trimmed,
+     * with fully empty rows dropped; null when none are left.
+     */
+    public static function cleanKbli(?array $rows): ?array
+    {
+        $fields = ['code_2020', 'title_2020', 'code_2025', 'title_2025'];
+        $clean = collect($rows ?? [])
+            ->map(fn ($row) => collect($fields)->mapWithKeys(fn ($field) => [$field => filled($row[$field] ?? null) ? trim((string) $row[$field]) : null])->all())
+            ->filter(fn ($row) => collect($row)->filter()->isNotEmpty())
+            ->values()
+            ->all();
+
+        return $clean ?: null;
+    }
 
     public function toArray(): array
     {
@@ -38,6 +55,7 @@ class CompanyAboutDto
             'address' => $this->address,
             'email' => $this->email,
             'phone' => $this->phone,
+            'kbli' => $this->kbli,
         ];
     }
 
@@ -55,6 +73,7 @@ class CompanyAboutDto
             address: $data['address'] ?? null,
             email: $data['email'] ?? null,
             phone: $data['phone'] ?? null,
+            kbli: self::cleanKbli($data['kbli'] ?? null),
         );
     }
 
@@ -74,6 +93,8 @@ class CompanyAboutDto
             address: $data['address'] ?? $existing->address,
             email: $data['email'] ?? $existing->email,
             phone: $data['phone'] ?? $existing->phone,
+            // Sent (even as an empty list) replaces the rows; left out keeps them.
+            kbli: array_key_exists('kbli', $data) ? self::cleanKbli($data['kbli']) : $existing->kbli,
         );
     }
 }
