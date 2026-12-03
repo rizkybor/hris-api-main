@@ -23,6 +23,9 @@ class InfrastructureToolRepository implements InfrastructureToolRepositoryInterf
                     $query->search($search); // Asumsikan scope search ada di model
                 }
             })
+            // Latest expiry year first; items without an expiry date last.
+            ->orderByRaw('expired_date IS NULL')
+            ->orderByDesc('expired_date')
             ->orderByDesc('created_at');
 
         if ($limit) {
