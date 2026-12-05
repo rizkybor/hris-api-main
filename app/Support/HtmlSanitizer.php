@@ -17,7 +17,7 @@ class HtmlSanitizer
     private const TAGS = [
         'p', 'br', 'div', 'span', 'strong', 'b', 'em', 'i', 'u', 's', 'strike', 'sub', 'sup', 'font',
         'h1', 'h2', 'h3', 'h4', 'ul', 'ol', 'li', 'blockquote', 'hr',
-        'table', 'thead', 'tbody', 'tr', 'th', 'td', 'a', 'img',
+        'table', 'colgroup', 'col', 'thead', 'tbody', 'tr', 'th', 'td', 'a', 'img',
     ];
 
     // Elements removed together with everything inside them.
@@ -31,12 +31,14 @@ class HtmlSanitizer
         'img' => ['src', 'alt', 'width', 'height', 'data-flowchart-id'],
         'td' => ['colspan', 'rowspan'],
         'th' => ['colspan', 'rowspan'],
+        // Column widths dragged in the editor live on <col>.
+        'col' => ['span', 'width'],
         'font' => ['color'],
     ];
 
     private const STYLE_PROPERTIES = [
         'color', 'background-color', 'text-align', 'font-weight', 'font-style', 'text-decoration',
-        'margin-left', 'padding-left', 'text-indent', 'width', 'height', 'max-width', 'vertical-align',
+        'margin-left', 'padding-left', 'text-indent', 'width', 'height', 'max-width', 'vertical-align', 'table-layout',
     ];
 
     public static function clean(?string $html): string

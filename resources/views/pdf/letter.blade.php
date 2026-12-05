@@ -177,7 +177,7 @@
                  Older letters saved before the rich text editor was added are plain text, so they
                  still need escaping + nl2br to preserve line breaks without showing raw tags. --}}
             @if(str_contains($letter->body, '<'))
-                {!! $letter->body !!}
+                {!! \App\Support\PdfHtml::tables($letter->body) !!}
             @else
                 {!! nl2br(e($letter->body)) !!}
             @endif
