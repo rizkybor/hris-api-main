@@ -106,7 +106,7 @@
         </table>
 
         <div class="body-content">
-            {!! $documentLetter->body !!}
+            {!! \App\Support\PdfHtml::tables($documentLetter->body) !!}
         </div>
 
         <div class="signature-block">

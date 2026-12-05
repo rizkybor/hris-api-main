@@ -464,7 +464,7 @@
         </p>
 
         <div class="terms" style="margin-top: 3mm;">
-            {!! $termsHtml !!}
+            {!! \App\Support\PdfHtml::tables($termsHtml) !!}
         </div>
 
         <div class="ack">
