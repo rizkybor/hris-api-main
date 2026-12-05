@@ -154,7 +154,7 @@
     <div class="section">
         <p class="section-title">CATATAN RAPAT</p>
         @if($body !== '')
-            <div class="content">{!! $body !!}</div>
+            <div class="content">{!! \App\Support\PdfHtml::tables($body) !!}</div>
         @else
             <p class="empty">Tidak ada catatan.</p>
         @endif

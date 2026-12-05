@@ -179,11 +179,11 @@
                             <td class="title">{{ $section['title'] }}</td>
                         </tr>
                     </table>
-                    <div class="content">{!! $firstBlock !!}</div>
+                    <div class="content">{!! \App\Support\PdfHtml::tables($firstBlock) !!}</div>
                 </div>
-                <div class="content">{!! $rest !!}</div>
+                <div class="content">{!! \App\Support\PdfHtml::tables($rest) !!}</div>
             @else
-                <div class="content">{!! $section['content'] ?? '' !!}</div>
+                <div class="content">{!! \App\Support\PdfHtml::tables($section['content'] ?? '') !!}</div>
             @endif
         </div>
     @endforeach
