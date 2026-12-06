@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Rules\CompanyDocumentFile;
 use Illuminate\Foundation\Http\FormRequest;
 
 class FilesCompanyStoreRequest extends FormRequest
@@ -17,7 +18,7 @@ class FilesCompanyStoreRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'document_path' => ['required', 'file', 'mimes:pdf,doc,docx,xlsx,png,jpg,jpeg', 'max:10240'],
+            'document_path' => ['required', 'file', new CompanyDocumentFile, 'max:10240'],
             'document_name' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],
         ];
