@@ -1,10 +1,10 @@
 <?php
 
 use App\Models\FilesCompany;
-use App\Services\Cloudinary\CloudinaryManager;
-use Illuminate\Http\UploadedFile;
 use App\Models\User;
+use App\Services\Cloudinary\CloudinaryManager;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Laravel\Sanctum\Sanctum;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -222,4 +222,47 @@ test('authenticated user gets 404 when deleting non-existent company file', func
     Sanctum::actingAs($this->user);
 
     $this->deleteJson('/api/v1/files-companies/99999')->assertStatus(404);
+});
+
+/** A real temp file, so the type is read from its content (fakes go by name). */
+function realUpload(string $name, string $content): UploadedFile
+{
+    $path = tempnam(sys_get_temp_dir(), 'upl');
+    file_put_contents($path, $content);
+
+    return new UploadedFile($path, $name, null, null, true);
+}
+
+test('company file accepts a .json document', function (string $content) {
+    Sanctum::actingAs($this->user);
+
+    $response = $this->post('/api/v1/files-companies', [
+        'document_name' => 'Konfigurasi',
+        'document_path' => realUpload('config.json', $content),
+    ], ['Accept' => 'application/json']);
+
+    $response->assertStatus(201);
+    expect($response->json('data.document_name'))->toBe('Konfigurasi');
+})->with([
+    'json' => ['{"name": "OPUS", "items": [1, 2, 3]}'],
+    'json with BOM' => ["\xEF\xBB\xBF{\"name\": \"OPUS\"}"],
+]);
+
+test('company file still rejects other file types', function () {
+    Sanctum::actingAs($this->user);
+
+    $this->post('/api/v1/files-companies', [
+        'document_name' => 'Catatan',
+        'document_path' => realUpload('notes.txt', 'plain text'),
+    ], ['Accept' => 'application/json'])
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['document_path']);
+
+    // Plain text renamed to .pdf is not a PDF.
+    $this->post('/api/v1/files-companies', [
+        'document_name' => 'Palsu',
+        'document_path' => realUpload('fake.pdf', 'plain text'),
+    ], ['Accept' => 'application/json'])
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['document_path']);
 });
