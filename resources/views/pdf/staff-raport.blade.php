@@ -122,36 +122,43 @@
         <p class="muted">Tidak ada tugas yang diselesaikan pada periode ini.</p>
     @endif
 
-    {{-- Penilaian kinerja --}}
-    @if($performance_review)
-        <h2><span class="n">{{ ++$section }}.</span>Penilaian Kinerja Terakhir</h2>
-        <table class="facts">
-            <tr><td class="k">Periode penilaian</td><td class="v">{{ $performance_review['period'] ?? '—' }}@if($performance_review['period_start'] && $performance_review['period_end']) <span class="muted">({{ $fmt($performance_review['period_start']) }} – {{ $fmt($performance_review['period_end']) }})</span>@endif</td></tr>
-            <tr><td class="k">Penilai</td><td class="v">{{ $performance_review['reviewer_name'] ?? '—' }} <span class="muted">&middot; {{ $reviewStatus[$performance_review['status']] ?? ucfirst($performance_review['status']) }}</span></td></tr>
-            <tr><td class="k">Nilai keseluruhan</td><td class="v"><strong>{{ $performance_review['overall_rating'] }} / 5</strong></td></tr>
-        </table>
-        @if(! empty($performance_review['category_scores']))
-            <table class="data" style="margin-top: 4mm;">
-                <thead>
-                    <tr>
-                        <th style="width: 70%;">Aspek</th>
-                        <th class="num" style="width: 30%;">Nilai</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach($performance_review['category_scores'] as $category => $score)
-                        <tr>
-                            <td>{{ ucfirst(str_replace('_', ' ', $category)) }}</td>
-                            <td class="num">{{ $score }} / 5</td>
-                        </tr>
-                    @endforeach
-                </tbody>
-            </table>
-        @endif
-        @foreach(['strengths' => 'Kekuatan', 'areas_for_improvement' => 'Hal yang perlu ditingkatkan', 'goals_next_period' => 'Target periode berikutnya'] as $field => $label)
-            @if($performance_review[$field])
-                <p style="margin-top: 3mm;"><strong>{{ $label }}.</strong> {{ $performance_review[$field] }}</p>
-            @endif
+    {{-- Penilaian kinerja: semua penilaian, terbaru dulu --}}
+    @if(! empty($performance_reviews))
+        <h2><span class="n">{{ ++$section }}.</span>Penilaian Kinerja</h2>
+        @foreach($performance_reviews as $reviewIndex => $performance_review)
+            <div style="page-break-inside: avoid; {{ $reviewIndex > 0 ? 'margin-top: 6mm; padding-top: 4mm; border-top: 0.4pt solid #e5e7eb;' : '' }}">
+                @if(count($performance_reviews) > 1)
+                    <p class="small muted" style="margin-bottom: 1.5mm;"><strong style="color: #1f2933;">Penilaian {{ $reviewIndex + 1 }} dari {{ count($performance_reviews) }}</strong>{{ $reviewIndex === 0 ? ' · terbaru' : '' }}</p>
+                @endif
+                <table class="facts">
+                    <tr><td class="k">Periode penilaian</td><td class="v">{{ $performance_review['period'] ?? '—' }}@if($performance_review['period_start'] && $performance_review['period_end']) <span class="muted">({{ $fmt($performance_review['period_start']) }} – {{ $fmt($performance_review['period_end']) }})</span>@endif</td></tr>
+                    <tr><td class="k">Penilai</td><td class="v">{{ $performance_review['reviewer_name'] ?? '—' }} <span class="muted">&middot; {{ $reviewStatus[$performance_review['status']] ?? ucfirst($performance_review['status']) }}</span></td></tr>
+                    <tr><td class="k">Nilai keseluruhan</td><td class="v"><strong>{{ $performance_review['overall_rating'] }} / 5</strong></td></tr>
+                </table>
+                @if(! empty($performance_review['category_scores']))
+                    <table class="data" style="margin-top: 4mm;">
+                        <thead>
+                            <tr>
+                                <th style="width: 70%;">Aspek</th>
+                                <th class="num" style="width: 30%;">Nilai</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach($performance_review['category_scores'] as $category => $score)
+                                <tr>
+                                    <td>{{ ucfirst(str_replace('_', ' ', $category)) }}</td>
+                                    <td class="num">{{ $score }} / 5</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                @endif
+                @foreach(['strengths' => 'Kekuatan', 'areas_for_improvement' => 'Hal yang perlu ditingkatkan', 'goals_next_period' => 'Target periode berikutnya'] as $field => $label)
+                    @if($performance_review[$field])
+                        <p style="margin-top: 3mm;"><strong>{{ $label }}.</strong> {{ $performance_review[$field] }}</p>
+                    @endif
+                @endforeach
+            </div>
         @endforeach
     @endif
 
