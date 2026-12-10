@@ -18,6 +18,7 @@ use App\Models\PerformanceReview;
 use App\Models\Project;
 use App\Models\ProjectTask;
 use App\Models\SdmResource;
+use App\Models\StaffRaportReview;
 use App\Models\StaffTaskAssignee;
 use App\Models\Subscription;
 use App\Services\CompanyCashBookService;
@@ -627,13 +628,30 @@ class ReportRepository implements ReportRepositoryInterface
             ->sortByDesc('due_date')
             ->values();
 
-        // Latest submitted review regardless of this raport's own date
-        // range -- Performance Review runs on its own (quarterly/annual)
-        // cadence, not the week/month/all window picked for the raport.
-        $latestReview = PerformanceReview::where('employee_id', $employeeId)
+        // Every performance review of the employee, newest first, regardless
+        // of this raport's own date range -- Performance Review runs on its
+        // own (quarterly/annual) cadence, not the week/month/all window
+        // picked for the raport.
+        $performanceReviews = PerformanceReview::where('employee_id', $employeeId)
             ->with('reviewer:id,name')
             ->orderByDesc('period_end')
-            ->first();
+            ->orderByDesc('id')
+            ->get()
+            ->map(fn (PerformanceReview $review) => [
+                'id' => $review->id,
+                'period' => $review->period,
+                'period_start' => $review->period_start,
+                'period_end' => $review->period_end,
+                'overall_rating' => (float) $review->overall_rating,
+                'category_scores' => $review->category_scores,
+                'strengths' => $review->strengths,
+                'areas_for_improvement' => $review->areas_for_improvement,
+                'goals_next_period' => $review->goals_next_period,
+                'status' => $review->status,
+                'reviewer_name' => $review->reviewer?->name,
+            ])
+            ->values()
+            ->all();
 
         return [
             'employee' => [
@@ -657,18 +675,7 @@ class ReportRepository implements ReportRepositoryInterface
             'completed_tasks' => $completedTasks,
             'overall_score' => $performance['overall_score'],
             'stars' => $performance['stars'],
-            'performance_review' => $latestReview ? [
-                'period' => $latestReview->period,
-                'period_start' => $latestReview->period_start,
-                'period_end' => $latestReview->period_end,
-                'overall_rating' => (float) $latestReview->overall_rating,
-                'category_scores' => $latestReview->category_scores,
-                'strengths' => $latestReview->strengths,
-                'areas_for_improvement' => $latestReview->areas_for_improvement,
-                'goals_next_period' => $latestReview->goals_next_period,
-                'status' => $latestReview->status,
-                'reviewer_name' => $latestReview->reviewer?->name,
-            ] : null,
+            'performance_reviews' => $performanceReviews,
             // Closing notes (Manager / Operational Director / Finance Manager).
             'reviews' => $this->staffRaportReviews($employeeId),
         ];
@@ -676,7 +683,7 @@ class ReportRepository implements ReportRepositoryInterface
 
     public function staffRaportReviews(int $employeeId): array
     {
-        return \App\Models\StaffRaportReview::where('employee_id', $employeeId)
+        return StaffRaportReview::where('employee_id', $employeeId)
             ->with('reviewer.roles')
             ->orderBy('updated_at')
             ->get()

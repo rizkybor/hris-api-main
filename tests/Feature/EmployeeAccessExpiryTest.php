@@ -1,7 +1,9 @@
 <?php
 
+use App\Interfaces\ReportRepositoryInterface;
 use App\Models\EmployeeProfile;
 use App\Models\JobInformation;
+use App\Models\PerformanceReview;
 use App\Models\StaffRaportReview;
 use App\Models\User;
 use Carbon\Carbon;
@@ -141,10 +143,34 @@ describe('staff report closing notes', function () {
     test('the PDF template prints the notes and the access end', function () {
         ($this->as)('manager');
         $this->putJson("/api/v1/reports/staff-raport/{$this->profile->id}/review", ['review' => 'Kerja bagus selama kontrak.'])->assertOk();
-        $data = app(\App\Interfaces\ReportRepositoryInterface::class)->getStaffRaportDetail($this->profile->id, '2026-01-05', '2026-11-19');
+        $data = app(ReportRepositoryInterface::class)->getStaffRaportDetail($this->profile->id, '2026-01-05', '2026-11-19');
 
         $html = view('pdf.staff-raport', $data + ['period_label' => 'Tenure', 'generated_at' => now(), 'use_signature' => false])->render();
 
         expect($html)->toContain('Catatan Penilai')->toContain('Kerja bagus selama kontrak.')->toContain('Manager Reviewer')->toContain('kontrak selesai');
+    });
+    test('every performance review is listed, newest first, in the detail and the PDF', function () {
+        $reviewer = ($this->as)('manager');
+        foreach ([['Q1 2026', '2026-01-01', '2026-03-31', 3.5], ['Q3 2026', '2026-07-01', '2026-09-30', 4.5], ['Q2 2026', '2026-04-01', '2026-06-30', 4]] as [$period, $start, $end, $rating]) {
+            PerformanceReview::create([
+                'employee_id' => $this->profile->id,
+                'reviewer_id' => $reviewer->id,
+                'period' => $period,
+                'period_start' => $start,
+                'period_end' => $end,
+                'overall_rating' => $rating,
+                'strengths' => "Kekuatan {$period}",
+                'status' => 'submitted',
+            ]);
+        }
+
+        $response = $this->getJson("/api/v1/reports/staff-raport/{$this->profile->id}?period=tenure")->assertOk();
+        expect(collect($response->json('data.performance_reviews'))->pluck('period')->all())->toBe(['Q3 2026', 'Q2 2026', 'Q1 2026']);
+
+        $data = app(ReportRepositoryInterface::class)->getStaffRaportDetail($this->profile->id, '2026-01-05', '2026-11-19');
+        $html = view('pdf.staff-raport', $data + ['period_label' => 'Tenure', 'generated_at' => now(), 'use_signature' => false])->render();
+
+        expect($html)->toContain('Kekuatan Q1 2026')->toContain('Kekuatan Q2 2026')->toContain('Kekuatan Q3 2026')
+            ->toContain('Penilaian 1 dari 3');
     });
 });
