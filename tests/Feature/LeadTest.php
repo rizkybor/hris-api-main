@@ -384,3 +384,12 @@ test('migration recomputes has_website for stored platform links', function () {
     (require database_path('migrations/2026_12_15_000004_platform_links_are_not_websites.php'))->up();
     expect($shop->fresh()->has_website)->toBeFalse()->and($site->fresh()->has_website)->toBeTrue();
 });
+
+test('CSV import keeps the JCD service recommendation as the starting note for new leads', function () {
+    Sanctum::actingAs($this->user);
+    $csv = "Skor Prospek,Prioritas,Nama Bisnis,Rekomendasi Layanan JCD,Alasan / Bahan Pitch,Place ID\n"
+        ."92,Tinggi,Klinik R,JCD Compro Lite + JCD Flow,Belum punya website.,ChIJrrr\n";
+    $this->post('/api/v1/leads/import-csv', ['file' => csvUpload($csv)], ['Accept' => 'application/json'])->assertOk();
+    expect(Lead::where('place_id', 'ChIJrrr')->first()->notes)
+        ->toBe("Rekomendasi JCD: JCD Compro Lite + JCD Flow\nBahan pitch: Belum punya website.");
+});
