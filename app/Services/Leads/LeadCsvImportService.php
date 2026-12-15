@@ -3,7 +3,6 @@
 namespace App\Services\Leads;
 
 use App\Interfaces\LeadRepositoryInterface;
-use App\Models\Lead;
 use RuntimeException;
 
 /**
@@ -90,8 +89,6 @@ class LeadCsvImportService
             }
 
             $groups = [];
-            $sales = [];
-            $emails = [];
             $rows = 0;
             $skipped = 0;
             while (($cells = fgetcsv($handle, null, $delimiter)) !== false) {
@@ -114,7 +111,8 @@ class LeadCsvImportService
                     continue;
                 }
 
-                $groups[($r['category'] ?? '').'|'.($r['location'] ?? '')][] = [
+                $groupKey = ($r['category'] ?? '').'|'.($r['location'] ?? '');
+                $groups[$groupKey][] = [
                     'place_id' => $placeId,
                     'name' => mb_substr($r['name'], 0, 255),
                     'address' => ($r['address'] ?? '') ?: null,
@@ -129,24 +127,22 @@ class LeadCsvImportService
 
                 $status = self::STATUS_LABELS[mb_strtolower($r['status'] ?? '')] ?? null;
                 // The leads-finder suggests which JCD service to pitch and why:
-                // keep it as the starting note for sales.
+                // keep it as the starting note for sales (new leads only).
                 $notes = ($r['notes'] ?? '') ?: implode("\n", array_filter([
                     ($r['jcd_services'] ?? '') !== '' ? 'Rekomendasi JCD: '.$r['jcd_services'] : null,
                     ($r['pitch'] ?? '') !== '' ? 'Bahan pitch: '.$r['pitch'] : null,
                 ]));
-                if ($status || $notes !== '') {
-                    $sales[$placeId] = array_filter(['status' => $status, 'notes' => $notes ?: null]);
-                }
                 $email = strtolower($r['email'] ?? '');
-                if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                    $emails[$placeId] = $email;
-                }
+                $last = array_key_last($groups[$groupKey]);
+                $groups[$groupKey][$last] += array_filter([
+                    'status' => $status,
+                    'notes' => $notes ?: null,
+                    'email' => filter_var($email, FILTER_VALIDATE_EMAIL) ? $email : null,
+                ]);
             }
         } finally {
             fclose($handle);
         }
-
-        $existing = Lead::withTrashed()->whereIn('place_id', array_keys($sales))->pluck('place_id')->flip();
 
         $new = 0;
         $updated = 0;
@@ -157,19 +153,6 @@ class LeadCsvImportService
                 $new += $result['new'];
                 $updated += $result['updated'];
             }
-        }
-
-        // Status/notes from a Sheet export only fill leads that did not exist
-        // yet: follow-up done in the backoffice is never overwritten.
-        foreach ($sales as $placeId => $data) {
-            if (! $existing->has($placeId) && $data) {
-                Lead::where('place_id', $placeId)->update($data);
-            }
-        }
-
-        // Emails from the CSV only fill leads that have none yet.
-        foreach ($emails as $placeId => $email) {
-            Lead::where('place_id', $placeId)->whereNull('email')->update(['email' => $email, 'email_source' => 'manual']);
         }
 
         return ['rows' => $rows, 'new' => $new, 'updated' => $updated, 'skipped' => $skipped];

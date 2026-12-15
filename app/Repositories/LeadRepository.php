@@ -176,43 +176,79 @@ class LeadRepository implements LeadRepositoryInterface
 
     public function upsertScraped(array $places, ?string $category, ?string $location): array
     {
+        // Bulk upsert (a few queries per 500 rows instead of several per row):
+        // a 1,000+ row CSV must finish well inside the web server timeout.
         $now = now();
         $new = 0;
         $updated = 0;
+        $rows = [];
 
-        $existing = Lead::withTrashed()->whereIn('place_id', array_column($places, 'place_id'))->get()->keyBy('place_id');
+        $places = collect($places)->keyBy('place_id')->all(); // last one wins on duplicates
+        $existing = Lead::withTrashed()->whereIn('place_id', array_keys($places))->get()->keyBy('place_id');
 
-        foreach ($places as $place) {
-            // A Tokopedia/Shopee shop link is not a website of their own.
-            $hasWebsite = WebsitePlatform::countsAsWebsite($place['website'] ?? null);
-            $data = collect($place)->only(['name', 'address', 'phone', 'website', 'rating', 'review_count', 'business_status', 'maps_url'])
-                ->put('has_website', $hasWebsite)->put('last_seen_at', $now)->all();
-
-            $lead = $existing->get($place['place_id']);
-            if (! $lead) {
-                Lead::create($data + [
-                    'place_id' => $place['place_id'],
-                    'category' => $category,
-                    'location' => $location,
-                    'status' => 'new',
-                    'first_seen_at' => $place['first_seen_at'] ?? $now,
-                ]);
-                $new++;
-
-                continue;
-            }
-
+        foreach ($places as $placeId => $place) {
+            $lead = $existing->get($placeId);
             // A deleted lead stays deleted: sales removed it on purpose, a
             // rerun must not bring it back.
-            if ($lead->trashed()) {
+            if ($lead?->trashed()) {
                 continue;
             }
-            if (! $lead->has_website && $hasWebsite) {
-                $data['website_detected_at'] = $now;
-                $data['email_checked_at'] = null; // new website: scan it for an email
+
+            $hasWebsite = WebsitePlatform::countsAsWebsite($place['website'] ?? null);
+            $row = [
+                'place_id' => $placeId,
+                'name' => $place['name'],
+                'address' => $place['address'] ?? null,
+                'phone' => $place['phone'] ?? null,
+                'website' => $place['website'] ?? null,
+                'rating' => $place['rating'] ?? null,
+                'review_count' => (int) ($place['review_count'] ?? 0),
+                'business_status' => $place['business_status'] ?? null,
+                'maps_url' => $place['maps_url'] ?? null,
+                'has_website' => $hasWebsite,
+                'last_seen_at' => $now,
+                'updated_at' => $now,
+            ];
+
+            if ($lead) {
+                $justGotWebsite = ! $lead->has_website && $hasWebsite;
+                $row += [
+                    // kept as they are (not in the update list below)
+                    'category' => $lead->category,
+                    'location' => $lead->location,
+                    'status' => $lead->status,
+                    'notes' => $lead->notes,
+                    'first_seen_at' => $lead->first_seen_at,
+                    'created_at' => $lead->created_at,
+                    // updated, but never overwriting what is already there
+                    'email' => $lead->email ?? ($place['email'] ?? null),
+                    'email_source' => $lead->email ? $lead->email_source : (isset($place['email']) ? 'manual' : null),
+                    'website_detected_at' => $justGotWebsite ? $now : $lead->website_detected_at,
+                    'email_checked_at' => $justGotWebsite ? null : $lead->email_checked_at, // new website: scan it for an email
+                ];
+                $updated++;
+            } else {
+                $row += [
+                    'category' => $category,
+                    'location' => $location,
+                    'status' => $place['status'] ?? 'new',
+                    'notes' => $place['notes'] ?? null,
+                    'first_seen_at' => $place['first_seen_at'] ?? $now,
+                    'created_at' => $now,
+                    'email' => $place['email'] ?? null,
+                    'email_source' => isset($place['email']) ? 'manual' : null,
+                    'website_detected_at' => null,
+                    'email_checked_at' => null,
+                ];
+                $new++;
             }
-            $lead->update($data);
-            $updated++;
+            $rows[] = $row;
+        }
+
+        $updateColumns = ['name', 'address', 'phone', 'website', 'rating', 'review_count', 'business_status', 'maps_url',
+            'has_website', 'last_seen_at', 'updated_at', 'email', 'email_source', 'website_detected_at', 'email_checked_at'];
+        foreach (array_chunk($rows, 500) as $chunk) {
+            Lead::upsert($chunk, ['place_id'], $updateColumns);
         }
 
         return ['new' => $new, 'updated' => $updated];

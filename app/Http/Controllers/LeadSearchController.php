@@ -105,7 +105,7 @@ class LeadSearchController extends Controller implements HasMiddleware
                 'max_places_per_search' => LeadFinderSetting::maxPlacesPerSearch(),
                 'started_by' => $request->user()?->id,
             ]);
-            RunLeadSearchJob::dispatch($run->id);
+            LeadController::dispatchInBackground(new RunLeadSearchJob($run->id));
 
             return ResponseHelper::jsonResponse(true, 'Pencarian leads dimulai', $run->fresh()->makeHidden('queries'), 201);
         } catch (\Throwable $e) {
