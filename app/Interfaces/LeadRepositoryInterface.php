@@ -18,6 +18,14 @@ interface LeadRepositoryInterface
     /** @return int number of rows deleted */
     public function bulkDelete(array $ids): int;
 
+    /**
+     * Permanently delete every lead (also earlier-deleted ones), so a fresh
+     * CSV upload brings them all back. Clients made from leads stay.
+     *
+     * @return int number of active leads that were deleted
+     */
+    public function deleteAll(): int;
+
     public function filterOptions(): array;
 
     public function getReport(int $days): array;

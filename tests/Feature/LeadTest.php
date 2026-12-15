@@ -393,3 +393,36 @@ test('CSV import keeps the JCD service recommendation as the starting note for n
     expect(Lead::where('place_id', 'ChIJrrr')->first()->notes)
         ->toBe("Rekomendasi JCD: JCD Compro Lite + JCD Flow\nBahan pitch: Belum punya website.");
 });
+
+test('delete-all wipes every lead permanently, keeps clients, and needs explicit confirmation', function () {
+    Sanctum::actingAs($this->user);
+    $a = makeLead();
+    $b = makeLead();
+    $b->delete(); // earlier soft-deleted lead must be wiped too, or a re-upload would skip it
+    $client = Client::create(['name' => 'Klien X', 'pic_name' => 'A', 'pic_phone' => '0812']);
+    makeLead(['client_id' => $client->id]);
+
+    $this->postJson('/api/v1/leads/delete-all')->assertStatus(422);
+    $this->postJson('/api/v1/leads/delete-all', ['confirm' => 'ya'])->assertStatus(422);
+    $this->postJson('/api/v1/leads/delete-all', ['confirm' => 'HAPUS SEMUA'])->assertOk()->assertJsonPath('data.deleted', 2);
+
+    expect(Lead::withTrashed()->count())->toBe(0)->and(Client::find($client->id))->not->toBeNull();
+
+    Sanctum::actingAs(User::factory()->create());
+    $this->postJson('/api/v1/leads/delete-all', ['confirm' => 'HAPUS SEMUA'])->assertStatus(403);
+});
+
+test('CSV upload with replace wipes old leads first, and a broken CSV never wipes anything', function () {
+    Sanctum::actingAs($this->user);
+    makeLead(['place_id' => 'OLD1']);
+    $gone = makeLead(['place_id' => 'P-RE']);
+    $gone->delete();
+
+    $csv = "Nama Bisnis,Place ID\nLead Baru,P-RE\n";
+    $this->post('/api/v1/leads/import-csv', ['file' => csvUpload("foo,bar\n1,2\n"), 'replace' => 1], ['Accept' => 'application/json'])->assertStatus(422);
+    expect(Lead::count())->toBe(1);
+
+    $this->post('/api/v1/leads/import-csv', ['file' => csvUpload($csv), 'replace' => 1], ['Accept' => 'application/json'])
+        ->assertOk()->assertJsonPath('data.replaced', 1)->assertJsonPath('data.new', 1);
+    expect(Lead::pluck('place_id')->all())->toBe(['P-RE']); // previously deleted lead is back after a full replace
+});
