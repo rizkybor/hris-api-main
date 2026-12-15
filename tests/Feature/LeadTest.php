@@ -1,5 +1,6 @@
 <?php
 
+use App\Exports\Leads\LeadColumns;
 use App\Interfaces\LeadRepositoryInterface;
 use App\Jobs\FindLeadEmailsJob;
 use App\Jobs\RunLeadSearchJob;
@@ -19,6 +20,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Laravel\Sanctum\Sanctum;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 
@@ -265,7 +267,7 @@ test('CSV from jcd-leads-finder is imported and re-upload updates instead of dup
         ."Tanpa ID,Apotek,Jakarta Barat,,,TIDAK ADA,,,,,\n";
 
     $this->post('/api/v1/leads/import-csv', ['file' => csvUpload($csv)], ['Accept' => 'application/json'])
-        ->assertOk()->assertJsonPath('data.rows', 3)->assertJsonPath('data.new', 2)->assertJsonPath('data.updated', 0)->assertJsonPath('data.skipped', 1);
+        ->assertOk()->assertJsonPath('data.rows', 3)->assertJsonPath('data.new', 3)->assertJsonPath('data.updated', 0)->assertJsonPath('data.skipped', 0);
 
     $a = Lead::where('place_id', 'ChIJaaa')->first();
     expect($a->name)->toBe('Klinik A')->and($a->address)->toBe('Jl. A, No 1')->and($a->rating)->toBe(4.9)
@@ -274,8 +276,10 @@ test('CSV from jcd-leads-finder is imported and re-upload updates instead of dup
 
     $a->update(['status' => 'interested']);
     $this->post('/api/v1/leads/import-csv', ['file' => csvUpload($csv)], ['Accept' => 'application/json'])
-        ->assertOk()->assertJsonPath('data.new', 0)->assertJsonPath('data.updated', 2);
-    expect(Lead::count())->toBe(2)->and($a->fresh()->status)->toBe('interested');
+        ->assertOk()->assertJsonPath('data.new', 0)->assertJsonPath('data.updated', 3);
+    // A row without a Maps link is kept as a manual lead, matched on name + phone + address.
+    expect(Lead::count())->toBe(3)->and($a->fresh()->status)->toBe('interested')
+        ->and(Lead::where('name', 'Tanpa ID')->value('place_id'))->toStartWith('manual-');
 });
 
 test('CSV import accepts semicolon Excel files and Google Sheet exports with follow-up columns', function () {
@@ -535,4 +539,63 @@ test('message templates: built-in default, per category, editable from settings'
 
     Sanctum::actingAs(User::factory()->create());
     $this->putJson('/api/v1/leads/settings/message-templates', ['wa_template' => 'x'])->assertForbidden();
+});
+
+test('leads export follows the list filters and can be uploaded back', function () {
+    Sanctum::actingAs($this->user);
+    makeLead(['name' => 'Klinik Ekspor', 'phone' => '0812-3456-7890', 'status' => 'interested', 'notes' => 'Minta proposal']);
+    makeLead(['name' => 'Apotek Lain', 'category' => 'Apotek']);
+
+    $response = $this->get('/api/v1/leads/export?category=Klinik%20Gigi', ['Accept' => 'application/json'])->assertOk();
+    expect($response->headers->get('content-disposition'))->toContain('leads-')->toContain('.xlsx');
+
+    $path = tempnam(sys_get_temp_dir(), 'exp').'.xlsx';
+    file_put_contents($path, $response->streamedContent());
+    $rows = IOFactory::load($path)->getSheet(0)->toArray();
+    expect($rows[0])->toBe(LeadColumns::EXPORT)
+        ->and(count($rows))->toBe(2)
+        ->and($rows[1][0])->toBe('Klinik Ekspor')
+        ->and($rows[1][4])->toBe('0812-3456-7890')
+        ->and($rows[1][7])->toBe('Tertarik');
+
+    // Same file uploaded again: matched on Place ID, nothing new.
+    $this->post('/api/v1/leads/import-csv', ['file' => new UploadedFile($path, 'leads.xlsx', null, null, true)], ['Accept' => 'application/json'])
+        ->assertOk()->assertJsonPath('data.new', 0)->assertJsonPath('data.updated', 1);
+
+    Sanctum::actingAs(User::factory()->create());
+    $this->get('/api/v1/leads/export', ['Accept' => 'application/json'])->assertForbidden();
+});
+
+test('the import template downloads and a filled one is imported', function () {
+    Sanctum::actingAs($this->user);
+    $response = $this->get('/api/v1/leads/import-template', ['Accept' => 'application/json'])->assertOk();
+    $path = tempnam(sys_get_temp_dir(), 'tpl').'.xlsx';
+    file_put_contents($path, $response->streamedContent());
+
+    $book = IOFactory::load($path);
+    expect($book->getSheetNames())->toBe(['Leads', 'Petunjuk']);
+    $sheet = $book->getSheet(0);
+    expect($sheet->toArray()[0])->toBe(LeadColumns::TEMPLATE)
+        ->and($sheet->getCell('H2')->getDataValidation()->getFormula1())->toContain('Belum dihubungi');
+
+    // Fill two rows the way Excel stores them (phone typed as a number loses its 0).
+    $sheet->fromArray([
+        ['Toko Kue Manis', 'Toko Kue', 'Bekasi', 'Jl. Melati 2', 81299998888, 'kue@manis.id', '', 'Tertarik', 'Kenal dari pameran', ''],
+        ['', 'Tanpa nama', '', '', '', '', '', '', '', ''],
+    ], null, 'A2');
+    IOFactory::createWriter($book, 'Xlsx')->save($path);
+
+    $upload = fn () => $this->post('/api/v1/leads/import-csv', ['file' => new UploadedFile($path, 'template-leads.xlsx', null, null, true)], ['Accept' => 'application/json']);
+    $upload()->assertOk()->assertJsonPath('data.new', 1)->assertJsonPath('data.skipped', 1);
+    $lead = Lead::where('name', 'Toko Kue Manis')->first();
+    expect($lead->phone)->toBe('081299998888')
+        ->and($lead->whatsapp_number)->toBe('6281299998888')
+        ->and($lead->status)->toBe('interested')
+        ->and($lead->notes)->toBe('Kenal dari pameran')
+        ->and($lead->email)->toBe('kue@manis.id');
+
+    $upload()->assertOk()->assertJsonPath('data.new', 0)->assertJsonPath('data.updated', 1);
+
+    Sanctum::actingAs(User::factory()->create());
+    $this->get('/api/v1/leads/import-template', ['Accept' => 'application/json'])->assertForbidden();
 });

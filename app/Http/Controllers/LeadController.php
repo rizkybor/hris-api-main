@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Exports\Leads\LeadsExport;
+use App\Exports\Leads\LeadTemplateExport;
 use App\Helpers\ResponseHelper;
 use App\Http\Resources\LeadResource;
 use App\Http\Resources\PaginateResource;
@@ -16,6 +18,7 @@ use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Routing\Controllers\Middleware;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Maatwebsite\Excel\Facades\Excel;
 use Spatie\Activitylog\ActivityLogStatus;
 use Spatie\Permission\Middleware\PermissionMiddleware;
 
@@ -26,11 +29,11 @@ class LeadController extends Controller implements HasMiddleware
     public static function middleware()
     {
         return [
-            new Middleware(PermissionMiddleware::using(['leads-menu|leads-list|leads-edit|leads-delete']), only: ['getAllPaginated', 'show', 'filterOptions', 'report']),
+            new Middleware(PermissionMiddleware::using(['leads-menu|leads-list|leads-edit|leads-delete']), only: ['getAllPaginated', 'show', 'filterOptions', 'report', 'export']),
             new Middleware(PermissionMiddleware::using(['leads-edit']), only: ['update', 'bulkUpdate']),
             new Middleware(PermissionMiddleware::using(['leads-delete']), only: ['destroy', 'bulkDelete', 'deleteAll']),
             new Middleware(PermissionMiddleware::using(['leads-convert']), only: ['convertToClient']),
-            new Middleware(PermissionMiddleware::using(['leads-search']), only: ['importCsv', 'findEmails']),
+            new Middleware(PermissionMiddleware::using(['leads-search']), only: ['importCsv', 'findEmails', 'importTemplate']),
         ];
     }
 
@@ -56,6 +59,38 @@ class LeadController extends Controller implements HasMiddleware
         } catch (\Throwable $e) {
             return ResponseHelper::jsonResponse(false, 'Internal Server Error: '.$e->getMessage(), null, 500);
         }
+    }
+
+    /** Excel of the leads the list shows (same filters and order), or only the selected ones. */
+    public function export(Request $request)
+    {
+        $filters = $request->validate([
+            'search' => 'nullable|string',
+            'status' => ['nullable', Rule::in(Lead::STATUSES)],
+            'category' => 'nullable|string',
+            'location' => 'nullable|string',
+            'has_website' => 'nullable|in:0,1,true,false',
+            'has_email' => 'nullable|in:0,1,true,false',
+            'new_days' => 'nullable|integer|min:1|max:365',
+            'sort_by' => ['nullable', Rule::in(LeadRepository::SORT_FIELDS)],
+            'sort_dir' => ['nullable', Rule::in(['asc', 'desc'])],
+            'ids' => 'nullable|array|max:5000',
+            'ids.*' => 'integer',
+        ]);
+
+        try {
+            $filename = 'leads-'.now('Asia/Jakarta')->format('Ymd-Hi').'.xlsx';
+
+            return Excel::download(new LeadsExport($this->leadRepository->filteredQuery($filters)), $filename);
+        } catch (\Throwable $e) {
+            return ResponseHelper::jsonResponse(false, 'Internal Server Error: '.$e->getMessage(), null, 500);
+        }
+    }
+
+    /** Empty Excel to fill by hand and upload (with a dropdown for the follow-up status). */
+    public function importTemplate()
+    {
+        return Excel::download(new LeadTemplateExport, 'template-leads.xlsx');
     }
 
     public function filterOptions()
@@ -204,7 +239,8 @@ class LeadController extends Controller implements HasMiddleware
     public function importCsv(Request $request, LeadCsvImportService $importer)
     {
         $request->validate([
-            'file' => ['required', 'file', 'max:10240', 'mimetypes:text/csv,text/plain,application/csv,application/vnd.ms-excel'],
+            'file' => ['required', 'file', 'max:10240', 'extensions:csv,txt,xlsx',
+                'mimetypes:text/csv,text/plain,application/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/zip,application/octet-stream'],
             'replace' => ['nullable', 'boolean'],
         ]);
         // Replacing wipes leads; that needs delete permission too.
@@ -213,17 +249,20 @@ class LeadController extends Controller implements HasMiddleware
         }
 
         try {
-            // Validate the file first, so a broken CSV never wipes existing leads.
-            $importer->assertReadable($request->file('file')->getRealPath());
+            // .xlsx (the template or an export) is read as CSV.
+            $file = $request->file('file');
+            $path = $importer->toCsv($file->getRealPath(), $file->getClientOriginalExtension());
+            // Validate the file first, so a broken file never wipes existing leads.
+            $importer->assertReadable($path);
             // Bulk import: no per-row activity log entries (they'd only say
             // "created by import" a thousand times and slow the request down).
             $logStatus = app(ActivityLogStatus::class);
             $logStatus->disable();
             try {
-                $result = DB::transaction(function () use ($request, $importer) {
+                $result = DB::transaction(function () use ($request, $importer, $path) {
                     $deleted = $request->boolean('replace') ? $this->leadRepository->deleteAll() : 0;
 
-                    return ['replaced' => $deleted] + $importer->import($request->file('file')->getRealPath());
+                    return ['replaced' => $deleted] + $importer->import($path);
                 });
             } finally {
                 $logStatus->enable();

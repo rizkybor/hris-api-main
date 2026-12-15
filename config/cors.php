@@ -39,7 +39,7 @@ return [
     'allowed_headers' => ['*'],
 
     // The progress export returns the new cover letter's number here.
-    'exposed_headers' => ['X-Letter-Number'],
+    'exposed_headers' => ['X-Letter-Number', 'Content-Disposition'],
 
     'max_age' => 0,
 
