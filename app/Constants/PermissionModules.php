@@ -58,6 +58,7 @@ class PermissionModules
         'meeting-note' => 'Meeting Notes',
         'certificate' => 'Certificates',
         'clients' => 'Clients',
+        'leads' => 'Leads Finder',
         'subscription' => 'Subscriptions',
         'maintenance' => 'Maintenance',
         'screening' => 'Client Screening',

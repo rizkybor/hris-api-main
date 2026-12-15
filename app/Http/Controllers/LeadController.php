@@ -1,0 +1,213 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Helpers\ResponseHelper;
+use App\Http\Resources\LeadResource;
+use App\Http\Resources\PaginateResource;
+use App\Interfaces\LeadRepositoryInterface;
+use App\Models\Lead;
+use App\Repositories\LeadRepository;
+use App\Services\Leads\LeadCsvImportService;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Http\Request;
+use Illuminate\Routing\Controllers\HasMiddleware;
+use Illuminate\Routing\Controllers\Middleware;
+use Illuminate\Validation\Rule;
+use Spatie\Permission\Middleware\PermissionMiddleware;
+
+class LeadController extends Controller implements HasMiddleware
+{
+    public function __construct(private LeadRepositoryInterface $leadRepository) {}
+
+    public static function middleware()
+    {
+        return [
+            new Middleware(PermissionMiddleware::using(['leads-menu|leads-list|leads-edit|leads-delete']), only: ['getAllPaginated', 'show', 'filterOptions', 'report']),
+            new Middleware(PermissionMiddleware::using(['leads-edit']), only: ['update', 'bulkUpdate']),
+            new Middleware(PermissionMiddleware::using(['leads-delete']), only: ['destroy', 'bulkDelete']),
+            new Middleware(PermissionMiddleware::using(['leads-convert']), only: ['convertToClient']),
+            new Middleware(PermissionMiddleware::using(['leads-search']), only: ['importCsv']),
+        ];
+    }
+
+    public function getAllPaginated(Request $request)
+    {
+        $filters = $request->validate([
+            'search' => 'nullable|string',
+            'row_per_page' => 'required|integer|min:1|max:200',
+            'status' => ['nullable', Rule::in(Lead::STATUSES)],
+            'category' => 'nullable|string',
+            'location' => 'nullable|string',
+            'has_website' => 'nullable|in:0,1,true,false',
+            'new_days' => 'nullable|integer|min:1|max:365',
+            'sort_by' => ['nullable', Rule::in(LeadRepository::SORT_FIELDS)],
+            'sort_dir' => ['nullable', Rule::in(['asc', 'desc'])],
+        ]);
+
+        try {
+            $leads = $this->leadRepository->getAllPaginated($filters, (int) $filters['row_per_page']);
+
+            return ResponseHelper::jsonResponse(true, 'Leads Retrieved Successfully', PaginateResource::make($leads, LeadResource::class), 200);
+        } catch (\Throwable $e) {
+            return ResponseHelper::jsonResponse(false, 'Internal Server Error: '.$e->getMessage(), null, 500);
+        }
+    }
+
+    public function filterOptions()
+    {
+        try {
+            return ResponseHelper::jsonResponse(true, 'Lead Filter Options Retrieved Successfully', $this->leadRepository->filterOptions(), 200);
+        } catch (\Throwable $e) {
+            return ResponseHelper::jsonResponse(false, 'Internal Server Error: '.$e->getMessage(), null, 500);
+        }
+    }
+
+    public function show(string $id)
+    {
+        try {
+            return ResponseHelper::jsonResponse(true, 'Lead Retrieved Successfully', new LeadResource($this->leadRepository->getById($id)), 200);
+        } catch (ModelNotFoundException $e) {
+            return ResponseHelper::jsonResponse(false, 'Lead Not Found', null, 404);
+        } catch (\Throwable $e) {
+            return ResponseHelper::jsonResponse(false, 'Internal Server Error: '.$e->getMessage(), null, 500);
+        }
+    }
+
+    public function update(Request $request, string $id)
+    {
+        $data = $request->validate($this->editableRules());
+
+        try {
+            return ResponseHelper::jsonResponse(true, 'Lead Updated Successfully', new LeadResource($this->leadRepository->update($id, $data)), 200);
+        } catch (ModelNotFoundException $e) {
+            return ResponseHelper::jsonResponse(false, 'Lead Not Found', null, 404);
+        } catch (\Throwable $e) {
+            return ResponseHelper::jsonResponse(false, 'Internal Server Error: '.$e->getMessage(), null, 500);
+        }
+    }
+
+    public function destroy(string $id)
+    {
+        try {
+            $this->leadRepository->delete($id);
+
+            return ResponseHelper::jsonResponse(true, 'Lead Deleted Successfully', null, 200);
+        } catch (ModelNotFoundException $e) {
+            return ResponseHelper::jsonResponse(false, 'Lead Not Found', null, 404);
+        } catch (\Throwable $e) {
+            return ResponseHelper::jsonResponse(false, 'Internal Server Error: '.$e->getMessage(), null, 500);
+        }
+    }
+
+    public function bulkUpdate(Request $request)
+    {
+        $validated = $request->validate([
+            'ids' => 'required|array|min:1|max:500',
+            'ids.*' => 'integer',
+            'data' => 'required|array|min:1',
+        ]);
+        $data = validator($validated['data'], $this->editableRules())->validate();
+
+        try {
+            $count = $this->leadRepository->bulkUpdate($validated['ids'], $data);
+
+            return ResponseHelper::jsonResponse(true, "{$count} lead diperbarui", ['updated' => $count], 200);
+        } catch (\Throwable $e) {
+            return ResponseHelper::jsonResponse(false, 'Internal Server Error: '.$e->getMessage(), null, 500);
+        }
+    }
+
+    public function bulkDelete(Request $request)
+    {
+        $validated = $request->validate([
+            'ids' => 'required|array|min:1|max:500',
+            'ids.*' => 'integer',
+        ]);
+
+        try {
+            $count = $this->leadRepository->bulkDelete($validated['ids']);
+
+            return ResponseHelper::jsonResponse(true, "{$count} lead dihapus", ['deleted' => $count], 200);
+        } catch (\Throwable $e) {
+            return ResponseHelper::jsonResponse(false, 'Internal Server Error: '.$e->getMessage(), null, 500);
+        }
+    }
+
+    public function report(Request $request)
+    {
+        $validated = $request->validate(['days' => 'nullable|integer|min:1|max:365']);
+
+        try {
+            $report = $this->leadRepository->getReport((int) ($validated['days'] ?? 7));
+            $report['priority'] = LeadResource::collection($report['priority']);
+            $report['now_has_website'] = LeadResource::collection($report['now_has_website']);
+
+            return ResponseHelper::jsonResponse(true, 'Lead Report Retrieved Successfully', $report, 200);
+        } catch (\Throwable $e) {
+            return ResponseHelper::jsonResponse(false, 'Internal Server Error: '.$e->getMessage(), null, 500);
+        }
+    }
+
+    public function convertToClient(Request $request, string $id)
+    {
+        // Same rules as ClientStoreRequest's required fields.
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'pic_name' => ['required', 'string', 'max:255'],
+            'pic_phone' => ['required', 'string', 'max:20'],
+            'email' => ['nullable', 'email', 'max:255', 'unique:clients,email'],
+            'address' => ['nullable', 'string'],
+            'type' => ['nullable', 'string', 'max:100'],
+            'field' => ['nullable', 'string', 'max:100'],
+            'notes' => ['nullable', 'string'],
+        ]);
+
+        try {
+            $lead = $this->leadRepository->convertToClient($id, $data);
+
+            return ResponseHelper::jsonResponse(true, 'Lead berhasil dijadikan Client', new LeadResource($lead), 201);
+        } catch (ModelNotFoundException $e) {
+            return ResponseHelper::jsonResponse(false, 'Lead Not Found', null, 404);
+        } catch (\DomainException $e) {
+            return ResponseHelper::jsonResponse(false, $e->getMessage(), null, 422);
+        } catch (\Throwable $e) {
+            return ResponseHelper::jsonResponse(false, 'Internal Server Error: '.$e->getMessage(), null, 500);
+        }
+    }
+
+    /**
+     * Upload the CSV made by the jcd-leads-finder tool (or its Google Sheet
+     * export). Leads are matched on place_id, so re-uploading is safe.
+     */
+    public function importCsv(Request $request, LeadCsvImportService $importer)
+    {
+        $request->validate([
+            'file' => ['required', 'file', 'max:10240', 'mimetypes:text/csv,text/plain,application/csv,application/vnd.ms-excel'],
+        ]);
+
+        try {
+            $result = $importer->import($request->file('file')->getRealPath());
+
+            return ResponseHelper::jsonResponse(true, "{$result['new']} lead baru, {$result['updated']} diperbarui", $result, 200);
+        } catch (\RuntimeException $e) {
+            return ResponseHelper::jsonResponse(false, $e->getMessage(), null, 422);
+        } catch (\Throwable $e) {
+            return ResponseHelper::jsonResponse(false, 'Internal Server Error: '.$e->getMessage(), null, 500);
+        }
+    }
+
+    /** Fields sales may edit (scraped fields are refreshed by search runs). */
+    private function editableRules(): array
+    {
+        return [
+            'status' => ['sometimes', 'required', Rule::in(Lead::STATUSES)],
+            'notes' => ['sometimes', 'nullable', 'string', 'max:5000'],
+            'name' => ['sometimes', 'required', 'string', 'max:255'],
+            'phone' => ['sometimes', 'nullable', 'string', 'max:50'],
+            'category' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'location' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'address' => ['sometimes', 'nullable', 'string'],
+        ];
+    }
+}
