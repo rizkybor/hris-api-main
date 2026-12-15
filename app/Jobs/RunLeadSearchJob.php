@@ -107,5 +107,10 @@ class RunLeadSearchJob implements ShouldQueue
     private function finish(LeadSearchRun $run, string $status, ?string $message): void
     {
         $run->update(['status' => $status, 'message' => $message, 'finished_at' => now()]);
+
+        // New leads with a website: look for their contact email next.
+        if ($status !== 'failed' && FindLeadEmailsJob::pendingQuery()->exists()) {
+            FindLeadEmailsJob::dispatch();
+        }
     }
 }

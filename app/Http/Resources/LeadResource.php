@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Support\WebsitePlatform;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -18,8 +19,13 @@ class LeadResource extends JsonResource
             'address' => $this->address,
             'phone' => $this->phone,
             'whatsapp_number' => $this->whatsapp_number,
+            'email' => $this->email,
+            'email_source' => $this->email_source,
+            'email_checked_at' => $this->email_checked_at,
             'website' => $this->website,
             'has_website' => $this->has_website,
+            // e.g. ['label' => 'Tokopedia', 'type' => 'marketplace'] when the "website" is a platform page
+            'website_platform' => WebsitePlatform::detect($this->website),
             'rating' => $this->rating,
             'review_count' => $this->review_count,
             'business_status' => $this->business_status,

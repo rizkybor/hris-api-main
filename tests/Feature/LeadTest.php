@@ -1,12 +1,15 @@
 <?php
 
 use App\Interfaces\LeadRepositoryInterface;
+use App\Jobs\FindLeadEmailsJob;
 use App\Jobs\RunLeadSearchJob;
 use App\Models\Client;
 use App\Models\Lead;
 use App\Models\LeadSearchRun;
 use App\Models\User;
 use App\Services\Leads\ApifyService;
+use App\Services\Leads\LeadEmailFinder;
+use App\Support\WebsitePlatform;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
@@ -258,7 +261,7 @@ test('CSV from jcd-leads-finder is imported and re-upload updates instead of dup
         ."Tanpa ID,Apotek,Jakarta Barat,,,TIDAK ADA,,,,,\n";
 
     $this->post('/api/v1/leads/import-csv', ['file' => csvUpload($csv)], ['Accept' => 'application/json'])
-        ->assertOk()->assertJsonPath('data', ['rows' => 3, 'new' => 2, 'updated' => 0, 'skipped' => 1]);
+        ->assertOk()->assertJsonPath('data.rows', 3)->assertJsonPath('data.new', 2)->assertJsonPath('data.updated', 0)->assertJsonPath('data.skipped', 1);
 
     $a = Lead::where('place_id', 'ChIJaaa')->first();
     expect($a->name)->toBe('Klinik A')->and($a->address)->toBe('Jl. A, No 1')->and($a->rating)->toBe(4.9)
@@ -289,4 +292,95 @@ test('CSV import rejects unknown formats and requires permission', function () {
 
     Sanctum::actingAs(User::factory()->create());
     $this->post('/api/v1/leads/import-csv', ['file' => csvUpload("Nama Bisnis,Place ID\nX,Y\n")], ['Accept' => 'application/json'])->assertStatus(403);
+});
+
+test('email finder extracts emails, prefers the site domain and skips junk', function () {
+    $finder = app(LeadEmailFinder::class);
+    $html = '<a href="mailto:Sales@Klinik-A.co.id?subject=hi">Email</a> info [at] gmail [dot] com <img src="logo@2x.png"> user@example.com';
+    expect($finder->extractEmails($html))->toBe(['sales@klinik-a.co.id', 'info@gmail.com']);
+    expect($finder->isPublicUrl('http://127.0.0.1/admin'))->toBeFalse()
+        ->and($finder->isPublicUrl('http://192.168.1.5'))->toBeFalse()
+        ->and($finder->isPublicUrl('ftp://8.8.8.8'))->toBeFalse()
+        ->and($finder->isPublicUrl('https://8.8.8.8'))->toBeTrue();
+    expect($finder->find('https://www.tokopedia.com/tokoku'))->toBeNull()
+        ->and($finder->find('instagram.com/klinik'))->toBeNull();
+});
+
+test('email job finds emails on websites and contact pages, never overwrites manual emails', function () {
+    Http::fake([
+        'https://8.8.8.8/' => Http::response('<html><a href="/kontak">Kontak Kami</a></html>'),
+        'https://8.8.8.8/kontak' => Http::response('<p>Email: halo@8.8.8.8.id or cs@gmail.com</p>'),
+        'https://1.1.1.1/' => Http::response('<p>no email here</p>'),
+    ]);
+    $a = makeLead(['has_website' => true, 'website' => 'https://8.8.8.8/']);
+    $b = makeLead(['has_website' => true, 'website' => 'https://1.1.1.1/']);
+    $manual = makeLead(['has_website' => true, 'website' => 'https://8.8.8.8/', 'email' => 'owner@manual.id', 'email_source' => 'manual']);
+    $local = makeLead(['has_website' => true, 'website' => 'http://127.0.0.1/']);
+    makeLead(['has_website' => false]);
+
+    (new FindLeadEmailsJob)->handle(app(LeadEmailFinder::class));
+
+    expect($a->fresh()->email)->toBe('halo@8.8.8.8.id')->and($a->fresh()->email_source)->toBe('website');
+    expect($b->fresh()->email)->toBeNull()->and($b->fresh()->email_checked_at)->not->toBeNull();
+    expect($manual->fresh()->email)->toBe('owner@manual.id');
+    expect($local->fresh()->email)->toBeNull();
+    Http::assertNotSent(fn ($req) => str_contains($req->url(), '127.0.0.1'));
+});
+
+test('manual email edit, has_email filter, find-emails endpoint and CSV email column', function () {
+    Queue::fake();
+    Sanctum::actingAs($this->user);
+    $lead = makeLead(['has_website' => true, 'website' => 'https://x.id', 'email_checked_at' => now()]);
+    makeLead();
+
+    $this->putJson("/api/v1/leads/{$lead->id}", ['email' => 'not-an-email'])->assertStatus(422);
+    $this->putJson("/api/v1/leads/{$lead->id}", ['email' => 'Boss@X.id'])->assertOk()->assertJsonPath('data.email_source', 'manual');
+    $this->getJson('/api/v1/leads/all/paginated?row_per_page=10&has_email=1')->assertOk()->assertJsonPath('data.meta.total', 1);
+    $this->getJson('/api/v1/leads/all/paginated?row_per_page=10&search=boss@')->assertOk()->assertJsonPath('data.meta.total', 1);
+
+    $this->putJson("/api/v1/leads/{$lead->id}", ['email' => null])->assertOk()->assertJsonPath('data.email_source', null);
+    // explicit retry resets the earlier scan of the selected lead
+    $this->postJson('/api/v1/leads/find-emails', ['ids' => [$lead->id]])->assertOk()->assertJsonPath('data.queued', 1);
+    Queue::assertPushed(FindLeadEmailsJob::class);
+
+    $csv = "Nama Bisnis,Email,Place ID\nKlinik E,Info@Klinik-E.id,ChIJeee\n";
+    $this->post('/api/v1/leads/import-csv', ['file' => csvUpload($csv)], ['Accept' => 'application/json'])->assertOk();
+    expect(Lead::where('place_id', 'ChIJeee')->first()->email)->toBe('info@klinik-e.id');
+});
+
+test('marketplace, social and link-in-bio pages do not count as a website', function () {
+    expect(WebsitePlatform::detect('https://www.tokopedia.com/tokoku'))->toBe(['label' => 'Tokopedia', 'type' => 'marketplace'])
+        ->and(WebsitePlatform::detect('https://tk.tokopedia.com/ZSabc/'))->toBe(['label' => 'Tokopedia', 'type' => 'marketplace'])
+        ->and(WebsitePlatform::detect('id.shp.ee/abc'))->toBe(['label' => 'Shopee', 'type' => 'marketplace'])
+        ->and(WebsitePlatform::detect('https://instagram.com/klinik'))->toBe(['label' => 'Instagram', 'type' => 'social'])
+        ->and(WebsitePlatform::detect('https://klinik-a.co.id'))->toBeNull()
+        ->and(WebsitePlatform::detect('https://notshopee.com'))->toBeNull();
+    expect(WebsitePlatform::countsAsWebsite('https://shopee.co.id/toko'))->toBeFalse()
+        ->and(WebsitePlatform::countsAsWebsite('https://instagram.com/klinik'))->toBeFalse()
+        ->and(WebsitePlatform::countsAsWebsite('https://linktr.ee/klinik'))->toBeFalse()
+        ->and(WebsitePlatform::countsAsWebsite('https://klinik-a.co.id'))->toBeTrue()
+        ->and(WebsitePlatform::countsAsWebsite(''))->toBeFalse();
+
+    app(LeadRepositoryInterface::class)->upsertScraped([
+        ['place_id' => 'M1', 'name' => 'Toko Online', 'website' => 'https://www.tokopedia.com/tokoku'],
+        ['place_id' => 'M2', 'name' => 'Klinik IG', 'website' => 'https://instagram.com/klinik'],
+    ], 'Toko', 'Jakarta');
+    expect(Lead::where('place_id', 'M1')->first()->has_website)->toBeFalse()
+        ->and(Lead::where('place_id', 'M1')->first()->website)->toBe('https://www.tokopedia.com/tokoku')
+        ->and(Lead::where('place_id', 'M2')->first()->has_website)->toBeFalse();
+
+    // a real website appearing later is detected as "now has a website"
+    app(LeadRepositoryInterface::class)->upsertScraped([['place_id' => 'M1', 'name' => 'Toko Online', 'website' => 'https://tokoonline.id']], null, null);
+    expect(Lead::where('place_id', 'M1')->first()->website_detected_at)->not->toBeNull();
+
+    Sanctum::actingAs($this->user);
+    $id = Lead::where('place_id', 'M2')->value('id');
+    $this->getJson("/api/v1/leads/{$id}")->assertOk()->assertJsonPath('data.website_platform.label', 'Instagram');
+});
+
+test('migration recomputes has_website for stored platform links', function () {
+    $shop = makeLead(['has_website' => true, 'website' => 'https://shopee.co.id/toko']);
+    $site = makeLead(['has_website' => true, 'website' => 'https://klinik.id']);
+    (require database_path('migrations/2026_12_15_000004_platform_links_are_not_websites.php'))->up();
+    expect($shop->fresh()->has_website)->toBeFalse()->and($site->fresh()->has_website)->toBeTrue();
 });
