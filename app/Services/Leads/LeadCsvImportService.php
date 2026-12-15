@@ -32,6 +32,8 @@ class LeadCsvImportService
         'status follow-up' => 'status', 'follow-up status' => 'status',
         'catatan' => 'notes', 'notes' => 'notes',
         'email' => 'email', 'e-mail' => 'email',
+        'rekomendasi layanan jcd' => 'jcd_services',
+        'alasan / bahan pitch' => 'pitch',
         'pertama ditemukan' => 'first_seen_at',
     ];
 
@@ -110,8 +112,14 @@ class LeadCsvImportService
                 ];
 
                 $status = self::STATUS_LABELS[mb_strtolower($r['status'] ?? '')] ?? null;
-                if ($status || ($r['notes'] ?? '') !== '') {
-                    $sales[$placeId] = array_filter(['status' => $status, 'notes' => ($r['notes'] ?? '') ?: null]);
+                // The leads-finder suggests which JCD service to pitch and why:
+                // keep it as the starting note for sales.
+                $notes = ($r['notes'] ?? '') ?: implode("\n", array_filter([
+                    ($r['jcd_services'] ?? '') !== '' ? 'Rekomendasi JCD: '.$r['jcd_services'] : null,
+                    ($r['pitch'] ?? '') !== '' ? 'Bahan pitch: '.$r['pitch'] : null,
+                ]));
+                if ($status || $notes !== '') {
+                    $sales[$placeId] = array_filter(['status' => $status, 'notes' => $notes ?: null]);
                 }
                 $email = strtolower($r['email'] ?? '');
                 if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL)) {
