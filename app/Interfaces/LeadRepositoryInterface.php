@@ -6,6 +6,8 @@ interface LeadRepositoryInterface
 {
     public function getAllPaginated(array $filters, int $rowPerPage);
 
+    public function filteredQuery(array $filters);
+
     public function getById(string $id);
 
     public function update(string $id, array $data);

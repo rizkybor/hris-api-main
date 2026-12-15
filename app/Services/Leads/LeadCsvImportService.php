@@ -3,6 +3,7 @@
 namespace App\Services\Leads;
 
 use App\Interfaces\LeadRepositoryInterface;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use RuntimeException;
 
 /**
@@ -57,8 +58,8 @@ class LeadCsvImportService
         fclose($handle);
         $delimiter = substr_count($firstLine, ';') > substr_count($firstLine, ',') ? ';' : ',';
         $keys = array_map(fn ($l) => self::HEADERS[mb_strtolower(trim($l))] ?? null, str_getcsv(preg_replace('/^\xEF\xBB\xBF/', '', trim($firstLine)), $delimiter));
-        if (! in_array('name', $keys, true) || (! in_array('maps_url', $keys, true) && ! in_array('place_id', $keys, true))) {
-            throw new RuntimeException('Format CSV tidak dikenali. Kolom wajib: "Nama Bisnis" dan "Link Google Maps" (atau "Place ID").');
+        if (! in_array('name', $keys, true)) {
+            throw new RuntimeException('Format file tidak dikenali. Kolom wajib: "Nama Bisnis". Pakai Download Template bila perlu.');
         }
     }
 
@@ -84,8 +85,8 @@ class LeadCsvImportService
                     $map[$i] = $key;
                 }
             }
-            if (! in_array('name', $map, true) || (! in_array('maps_url', $map, true) && ! in_array('place_id', $map, true))) {
-                throw new RuntimeException('Format CSV tidak dikenali. Kolom wajib: "Nama Bisnis" dan "Link Google Maps" (atau "Place ID").');
+            if (! in_array('name', $map, true)) {
+                throw new RuntimeException('Format file tidak dikenali. Kolom wajib: "Nama Bisnis". Pakai Download Template bila perlu.');
             }
 
             $groups = [];
@@ -104,7 +105,8 @@ class LeadCsvImportService
                     $r[$key] = trim((string) ($cells[$i] ?? ''));
                 }
 
-                $placeId = ($r['place_id'] ?? '') ?: $this->placeIdFromUrl($r['maps_url'] ?? '');
+                $r['phone'] = $this->phone($r['phone'] ?? '');
+                $placeId = ($r['place_id'] ?? '') ?: ($this->placeIdFromUrl($r['maps_url'] ?? '') ?: $this->manualPlaceId($r));
                 if (! $placeId || ($r['name'] ?? '') === '') {
                     $skipped++;
 
@@ -116,7 +118,7 @@ class LeadCsvImportService
                     'place_id' => $placeId,
                     'name' => mb_substr($r['name'], 0, 255),
                     'address' => ($r['address'] ?? '') ?: null,
-                    'phone' => ($r['phone'] ?? '') !== '' ? mb_substr(ltrim($r['phone'], "'"), 0, 50) : null,
+                    'phone' => $r['phone'] !== '' ? mb_substr($r['phone'], 0, 50) : null,
                     'website' => ($r['website'] ?? '') ?: null,
                     'rating' => $this->number($r['rating'] ?? ''),
                     'review_count' => (int) $this->number($r['review_count'] ?? ''),
@@ -156,6 +158,61 @@ class LeadCsvImportService
         }
 
         return ['rows' => $rows, 'new' => $new, 'updated' => $updated, 'skipped' => $skipped];
+    }
+
+    /**
+     * Leads typed in the template have no Google place id: they get a
+     * stable one from name + phone + address, so uploading the same row
+     * again updates it instead of adding it twice.
+     */
+    private function manualPlaceId(array $r): ?string
+    {
+        $name = mb_strtolower(trim($r['name'] ?? ''));
+        if ($name === '') {
+            return null;
+        }
+        $key = implode('|', [$name, preg_replace('/\D/', '', $r['phone'] ?? ''), mb_strtolower(trim($r['address'] ?? ''))]);
+
+        return 'manual-'.substr(sha1($key), 0, 32);
+    }
+
+    /** "'0812..." (Sheets) or 812... (Excel dropped the 0) → "0812...". */
+    private function phone(string $value): string
+    {
+        $value = trim(ltrim(trim($value), "'"));
+        if (preg_match('/^8\d{7,12}$/', $value)) {
+            return '0'.$value;
+        }
+
+        return $value;
+    }
+
+    /**
+     * An uploaded .xlsx (the template or an export) as a CSV on disk: first
+     * sheet, values only. CSV files are returned as they are.
+     */
+    public function toCsv(string $path, string $extension): string
+    {
+        if (! in_array(strtolower($extension), ['xlsx', 'xls'], true)) {
+            return $path;
+        }
+
+        try {
+            $reader = IOFactory::createReaderForFile($path);
+            $reader->setReadDataOnly(true);
+            $sheet = $reader->load($path)->getSheet(0);
+        } catch (\Throwable) {
+            throw new RuntimeException('File Excel tidak bisa dibaca. Simpan ulang sebagai .xlsx lalu coba lagi.');
+        }
+
+        $csv = tempnam(sys_get_temp_dir(), 'leads').'.csv';
+        $out = fopen($csv, 'w');
+        foreach ($sheet->toArray(null, true, false, false) as $row) {
+            fputcsv($out, array_map(fn ($cell) => is_float($cell) && floor($cell) === $cell ? (string) (int) $cell : (string) ($cell ?? ''), $row));
+        }
+        fclose($out);
+
+        return $csv;
     }
 
     private function placeIdFromUrl(string $url): ?string

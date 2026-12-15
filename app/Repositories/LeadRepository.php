@@ -17,7 +17,21 @@ class LeadRepository implements LeadRepositoryInterface
 
     public function getAllPaginated(array $filters, int $rowPerPage)
     {
+        return $this->filteredQuery($filters)->paginate($rowPerPage);
+    }
+
+    /**
+     * The list's query for the given filters and sort, also used by the
+     * Excel export so it holds exactly what the list shows. `ids` limits it
+     * to selected leads.
+     */
+    public function filteredQuery(array $filters)
+    {
         $query = Lead::query()->with('client:id,name');
+
+        if (! empty($filters['ids'])) {
+            $query->whereIn('id', $filters['ids']);
+        }
 
         if (! empty($filters['search'])) {
             $query->search($filters['search']);
@@ -45,7 +59,7 @@ class LeadRepository implements LeadRepositoryInterface
             $query->orderBy('has_website')->orderByDesc('review_count');
         }
 
-        return $query->orderBy('id')->paginate($rowPerPage);
+        return $query->orderBy('id');
     }
 
     public function getById(string $id)
