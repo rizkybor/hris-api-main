@@ -8,6 +8,7 @@ use App\Interfaces\BankInformationRepositoryInterface;
 use App\Interfaces\ClientAttachmentRepositoryInterface;
 use App\Interfaces\ClientEvaluationRepositoryInterface;
 use App\Interfaces\ClientRepositoryInterface;
+use App\Interfaces\LeadRepositoryInterface;
 use App\Interfaces\ClientTaskListRepositoryInterface;
 use App\Interfaces\ClientTaskPaymentRepositoryInterface;
 use App\Interfaces\ClientTaskPivotRepositoryInterface;
@@ -38,6 +39,7 @@ use App\Repositories\BankInformationRepository;
 use App\Repositories\ClientAttachmentRepository;
 use App\Repositories\ClientEvaluationRepository;
 use App\Repositories\ClientRepository;
+use App\Repositories\LeadRepository;
 use App\Repositories\ClientTaskListRepository;
 use App\Repositories\ClientTaskPaymentRepository;
 use App\Repositories\ClientTaskPivotRepository;
@@ -97,6 +99,9 @@ class RepositoryServiceProvider extends ServiceProvider
 
         // Client
         $this->app->bind(ClientRepositoryInterface::class, ClientRepository::class);
+
+        // Leads Finder
+        $this->app->bind(LeadRepositoryInterface::class, LeadRepository::class);
         $this->app->bind(ClientAttachmentRepositoryInterface::class, ClientAttachmentRepository::class);
         $this->app->bind(ClientEvaluationRepositoryInterface::class, ClientEvaluationRepository::class);
         $this->app->bind(ClientTaskListRepositoryInterface::class, ClientTaskListRepository::class);

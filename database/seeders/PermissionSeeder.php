@@ -392,6 +392,9 @@ class PermissionSeeder extends Seeder
             'settings',
         ],
 
+        'leads' => [
+            'menu', 'list', 'edit', 'delete', 'search', 'convert', 'setting',
+        ],
         'clients' => [
             'menu',
             'list',
