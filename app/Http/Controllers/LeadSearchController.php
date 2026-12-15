@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Helpers\ResponseHelper;
 use App\Jobs\RunLeadSearchJob;
 use App\Models\LeadCategory;
+use App\Models\LeadFinderSetting;
 use App\Models\LeadLocation;
 use App\Models\LeadSearchRun;
 use App\Services\Leads\ApifyService;
@@ -44,7 +45,7 @@ class LeadSearchController extends Controller implements HasMiddleware
         try {
             $categories = LeadCategory::where('is_active', true)->count();
             $locations = LeadLocation::where('is_active', true)->count();
-            $maxPlaces = (int) config('services.apify.max_places_per_search');
+            $maxPlaces = LeadFinderSetting::maxPlacesPerSearch();
 
             return ResponseHelper::jsonResponse(true, 'Lead Search Overview Retrieved Successfully', [
                 'configured' => $this->apify->isConfigured(),
@@ -72,7 +73,7 @@ class LeadSearchController extends Controller implements HasMiddleware
         ]);
 
         if (! $this->apify->isConfigured()) {
-            return ResponseHelper::jsonResponse(false, 'APIFY_TOKEN belum diisi di .env backend.', null, 422);
+            return ResponseHelper::jsonResponse(false, 'Token Apify belum diisi. Isi di Pencarian & Pengaturan.', null, 422);
         }
         if (LeadSearchRun::whereIn('status', LeadSearchRun::ACTIVE_STATUSES)->exists()) {
             return ResponseHelper::jsonResponse(false, 'Masih ada pencarian yang berjalan. Tunggu selesai atau batalkan dulu.', null, 409);
@@ -101,7 +102,7 @@ class LeadSearchController extends Controller implements HasMiddleware
                 'status' => 'queued',
                 'queries' => $queries,
                 'queries_total' => count($queries),
-                'max_places_per_search' => (int) config('services.apify.max_places_per_search'),
+                'max_places_per_search' => LeadFinderSetting::maxPlacesPerSearch(),
                 'started_by' => $request->user()?->id,
             ]);
             RunLeadSearchJob::dispatch($run->id);

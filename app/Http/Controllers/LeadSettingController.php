@@ -4,7 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Helpers\ResponseHelper;
 use App\Models\LeadCategory;
+use App\Models\LeadFinderSetting;
 use App\Models\LeadLocation;
+use App\Services\Leads\ApifyService;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Routing\Controllers\Middleware;
@@ -65,6 +67,70 @@ class LeadSettingController extends Controller implements HasMiddleware
         return $deleted
             ? ResponseHelper::jsonResponse(true, 'Kategori dihapus', null, 200)
             : ResponseHelper::jsonResponse(false, 'Kategori tidak ditemukan', null, 404);
+    }
+
+    /** Apify account status; the token itself is never returned, only its last 4 chars. */
+    public function apify(ApifyService $apify)
+    {
+        $setting = LeadFinderSetting::current();
+        $dbToken = $setting->apify_token;
+        $envToken = config('services.apify.token');
+        $token = $dbToken ?: $envToken;
+
+        return ResponseHelper::jsonResponse(true, 'Apify Settings Retrieved Successfully', [
+            'configured' => filled($token),
+            'source' => $dbToken ? 'backoffice' : ($envToken ? 'env' : null),
+            'token_hint' => $token ? '••••'.substr($token, -4) : null,
+            'username' => $dbToken ? $setting->apify_username : null,
+            'max_places_per_search' => LeadFinderSetting::maxPlacesPerSearch(),
+            'updated_at' => $setting->exists ? $setting->updated_at : null,
+            'credit' => filled($token) ? $apify->credit() : null,
+        ], 200);
+    }
+
+    /**
+     * Save a new Apify token (verified with Apify first) and/or the number
+     * of places per search. Leave apify_token out to keep the current one.
+     */
+    public function updateApify(Request $request, ApifyService $apify)
+    {
+        $data = $request->validate([
+            'apify_token' => ['nullable', 'string', 'min:10', 'max:255'],
+            'max_places_per_search' => ['nullable', 'integer', 'min:1', 'max:100'],
+        ]);
+
+        $setting = LeadFinderSetting::current();
+        if (filled($data['apify_token'] ?? null)) {
+            $token = trim($data['apify_token']);
+            try {
+                $account = $apify->verifyToken($token);
+            } catch (\Throwable $e) {
+                return ResponseHelper::jsonResponse(false, 'Tidak bisa menghubungi Apify untuk mengecek token. Coba lagi.', null, 422);
+            }
+            if (! $account) {
+                return ResponseHelper::jsonResponse(false, 'Token Apify tidak valid. Periksa lagi di console.apify.com → Settings → API & Integrations.', ['errors' => ['apify_token' => ['Token tidak valid']]], 422);
+            }
+            $setting->apify_token = $token;
+            $setting->apify_username = $account['username'];
+        }
+        if (array_key_exists('max_places_per_search', $data)) {
+            $setting->max_places_per_search = $data['max_places_per_search'];
+        }
+        $setting->updated_by = $request->user()?->id;
+        $setting->save();
+
+        return $this->apify($apify);
+    }
+
+    /** Remove the backoffice token: searches fall back to APIFY_TOKEN in .env (if any). */
+    public function clearApify(ApifyService $apify)
+    {
+        $setting = LeadFinderSetting::current();
+        if ($setting->exists) {
+            $setting->update(['apify_token' => null, 'apify_username' => null]);
+        }
+
+        return $this->apify($apify);
     }
 
     public function storeLocation(Request $request)
