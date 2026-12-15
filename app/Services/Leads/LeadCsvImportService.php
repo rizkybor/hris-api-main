@@ -31,6 +31,7 @@ class LeadCsvImportService
         'place id' => 'place_id', 'place_id' => 'place_id',
         'status follow-up' => 'status', 'follow-up status' => 'status',
         'catatan' => 'notes', 'notes' => 'notes',
+        'email' => 'email', 'e-mail' => 'email',
         'pertama ditemukan' => 'first_seen_at',
     ];
 
@@ -72,6 +73,7 @@ class LeadCsvImportService
 
             $groups = [];
             $sales = [];
+            $emails = [];
             $rows = 0;
             $skipped = 0;
             while (($cells = fgetcsv($handle, null, $delimiter)) !== false) {
@@ -111,6 +113,10 @@ class LeadCsvImportService
                 if ($status || ($r['notes'] ?? '') !== '') {
                     $sales[$placeId] = array_filter(['status' => $status, 'notes' => ($r['notes'] ?? '') ?: null]);
                 }
+                $email = strtolower($r['email'] ?? '');
+                if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                    $emails[$placeId] = $email;
+                }
             }
         } finally {
             fclose($handle);
@@ -135,6 +141,11 @@ class LeadCsvImportService
             if (! $existing->has($placeId) && $data) {
                 Lead::where('place_id', $placeId)->update($data);
             }
+        }
+
+        // Emails from the CSV only fill leads that have none yet.
+        foreach ($emails as $placeId => $email) {
+            Lead::where('place_id', $placeId)->whereNull('email')->update(['email' => $email, 'email_source' => 'manual']);
         }
 
         return ['rows' => $rows, 'new' => $new, 'updated' => $updated, 'skipped' => $skipped];
