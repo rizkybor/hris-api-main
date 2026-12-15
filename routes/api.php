@@ -477,6 +477,8 @@ Route::prefix('v1')
             Route::get('leads/all/paginated', [LeadController::class, 'getAllPaginated']);
             Route::get('leads/filter-options', [LeadController::class, 'filterOptions']);
             Route::get('leads/report', [LeadController::class, 'report']);
+            Route::get('leads/export', [LeadController::class, 'export']);
+            Route::get('leads/import-template', [LeadController::class, 'importTemplate']);
             Route::post('leads/bulk-update', [LeadController::class, 'bulkUpdate']);
             Route::post('leads/bulk-delete', [LeadController::class, 'bulkDelete']);
             Route::post('leads/delete-all', [LeadController::class, 'deleteAll']);
