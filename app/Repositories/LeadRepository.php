@@ -89,6 +89,14 @@ class LeadRepository implements LeadRepositoryInterface
         return $count;
     }
 
+    public function deleteAll(): int
+    {
+        $count = Lead::count();
+        Lead::withTrashed()->forceDelete();
+
+        return $count;
+    }
+
     public function filterOptions(): array
     {
         return [

@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Routing\Controllers\Middleware;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Spatie\Permission\Middleware\PermissionMiddleware;
 
@@ -26,7 +27,7 @@ class LeadController extends Controller implements HasMiddleware
         return [
             new Middleware(PermissionMiddleware::using(['leads-menu|leads-list|leads-edit|leads-delete']), only: ['getAllPaginated', 'show', 'filterOptions', 'report']),
             new Middleware(PermissionMiddleware::using(['leads-edit']), only: ['update', 'bulkUpdate']),
-            new Middleware(PermissionMiddleware::using(['leads-delete']), only: ['destroy', 'bulkDelete']),
+            new Middleware(PermissionMiddleware::using(['leads-delete']), only: ['destroy', 'bulkDelete', 'deleteAll']),
             new Middleware(PermissionMiddleware::using(['leads-convert']), only: ['convertToClient']),
             new Middleware(PermissionMiddleware::using(['leads-search']), only: ['importCsv', 'findEmails']),
         ];
@@ -136,6 +137,23 @@ class LeadController extends Controller implements HasMiddleware
         }
     }
 
+    /**
+     * Wipe all leads, e.g. before uploading a fresh CSV. The caller must
+     * send confirm = "HAPUS SEMUA" so it can't happen by accident.
+     */
+    public function deleteAll(Request $request)
+    {
+        $request->validate(['confirm' => 'required|in:HAPUS SEMUA']);
+
+        try {
+            $count = $this->leadRepository->deleteAll();
+
+            return ResponseHelper::jsonResponse(true, "{$count} lead dihapus permanen", ['deleted' => $count], 200);
+        } catch (\Throwable $e) {
+            return ResponseHelper::jsonResponse(false, 'Internal Server Error: '.$e->getMessage(), null, 500);
+        }
+    }
+
     public function report(Request $request)
     {
         $validated = $request->validate(['days' => 'nullable|integer|min:1|max:365']);
@@ -186,10 +204,21 @@ class LeadController extends Controller implements HasMiddleware
     {
         $request->validate([
             'file' => ['required', 'file', 'max:10240', 'mimetypes:text/csv,text/plain,application/csv,application/vnd.ms-excel'],
+            'replace' => ['nullable', 'boolean'],
         ]);
+        // Replacing wipes leads; that needs delete permission too.
+        if ($request->boolean('replace') && ! $request->user()?->can('leads-delete')) {
+            return ResponseHelper::jsonResponse(false, 'Tidak punya izin menghapus leads.', null, 403);
+        }
 
         try {
-            $result = $importer->import($request->file('file')->getRealPath());
+            // Validate the file first, so a broken CSV never wipes existing leads.
+            $importer->assertReadable($request->file('file')->getRealPath());
+            $result = DB::transaction(function () use ($request, $importer) {
+                $deleted = $request->boolean('replace') ? $this->leadRepository->deleteAll() : 0;
+
+                return ['replaced' => $deleted] + $importer->import($request->file('file')->getRealPath());
+            });
             // Look for emails on the new leads' websites in the background.
             $result['email_scan_queued'] = FindLeadEmailsJob::pendingQuery()->exists();
             if ($result['email_scan_queued']) {

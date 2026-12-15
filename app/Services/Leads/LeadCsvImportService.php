@@ -47,6 +47,22 @@ class LeadCsvImportService
 
     public function __construct(private LeadRepositoryInterface $leads) {}
 
+    /** Throws RuntimeException when the file is not a leads CSV we understand. */
+    public function assertReadable(string $path): void
+    {
+        $handle = fopen($path, 'r');
+        if (! $handle) {
+            throw new RuntimeException('File CSV tidak bisa dibaca.');
+        }
+        $firstLine = (string) fgets($handle);
+        fclose($handle);
+        $delimiter = substr_count($firstLine, ';') > substr_count($firstLine, ',') ? ';' : ',';
+        $keys = array_map(fn ($l) => self::HEADERS[mb_strtolower(trim($l))] ?? null, str_getcsv(preg_replace('/^\xEF\xBB\xBF/', '', trim($firstLine)), $delimiter));
+        if (! in_array('name', $keys, true) || (! in_array('maps_url', $keys, true) && ! in_array('place_id', $keys, true))) {
+            throw new RuntimeException('Format CSV tidak dikenali. Kolom wajib: "Nama Bisnis" dan "Link Google Maps" (atau "Place ID").');
+        }
+    }
+
     /**
      * @return array{rows: int, new: int, updated: int, skipped: int}
      */
