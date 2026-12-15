@@ -154,7 +154,7 @@ class LeadRepository implements LeadRepositoryInterface
             });
 
         $priority = (clone $new)->where('has_website', false)->where('status', 'new')
-            ->orderByDesc('review_count')->limit(25)->get();
+            ->orderByDesc('review_count')->limit(100)->get();
 
         return [
             'days' => $days,
@@ -172,7 +172,7 @@ class LeadRepository implements LeadRepositoryInterface
             'new_by_location' => $countBy($new, 'location'),
             'weekly_trend' => $weeks->map(fn ($w) => ['label' => $w['label'], 'total' => $w['total'], 'no_website' => $w['no_website']])->values(),
             'priority' => $priority,
-            'now_has_website' => Lead::where('website_detected_at', '>=', $since)->orderByDesc('website_detected_at')->limit(50)->get(),
+            'now_has_website' => Lead::where('website_detected_at', '>=', $since)->orderByDesc('website_detected_at')->limit(100)->get(),
         ];
     }
 
