@@ -15,6 +15,9 @@ use App\Http\Controllers\CertificateSettingController;
 use App\Http\Controllers\CertificateTemplateController;
 use App\Http\Controllers\ClientAttachmentController;
 use App\Http\Controllers\ClientController;
+use App\Http\Controllers\LeadController;
+use App\Http\Controllers\LeadSearchController;
+use App\Http\Controllers\LeadSettingController;
 use App\Http\Controllers\ClientEvaluationController;
 use App\Http\Controllers\ClientTaskListController;
 use App\Http\Controllers\ClientTaskPaymentController;
@@ -469,6 +472,29 @@ Route::prefix('v1')
             Route::get('clients/all/paginated', [ClientController::class, 'getAllPaginated']);
             Route::get('clients/statistic', [ClientController::class, 'getStatistic']);
             Route::apiResource('clients', ClientController::class);
+
+            // Leads Finder
+            Route::get('leads/all/paginated', [LeadController::class, 'getAllPaginated']);
+            Route::get('leads/filter-options', [LeadController::class, 'filterOptions']);
+            Route::get('leads/report', [LeadController::class, 'report']);
+            Route::post('leads/bulk-update', [LeadController::class, 'bulkUpdate']);
+            Route::post('leads/bulk-delete', [LeadController::class, 'bulkDelete']);
+            Route::post('leads/import-csv', [LeadController::class, 'importCsv']);
+            Route::get('leads/settings', [LeadSettingController::class, 'index']);
+            Route::post('leads/settings/categories', [LeadSettingController::class, 'storeCategory']);
+            Route::put('leads/settings/categories/{id}', [LeadSettingController::class, 'updateCategory']);
+            Route::delete('leads/settings/categories/{id}', [LeadSettingController::class, 'destroyCategory']);
+            Route::post('leads/settings/locations', [LeadSettingController::class, 'storeLocation']);
+            Route::put('leads/settings/locations/{id}', [LeadSettingController::class, 'updateLocation']);
+            Route::delete('leads/settings/locations/{id}', [LeadSettingController::class, 'destroyLocation']);
+            Route::get('leads/search-runs', [LeadSearchController::class, 'index']);
+            Route::get('leads/search-runs/overview', [LeadSearchController::class, 'overview']);
+            Route::post('leads/search-runs', [LeadSearchController::class, 'store']);
+            Route::post('leads/search-runs/{id}/cancel', [LeadSearchController::class, 'cancel']);
+            Route::post('leads/{id}/convert-to-client', [LeadController::class, 'convertToClient']);
+            Route::get('leads/{id}', [LeadController::class, 'show']);
+            Route::put('leads/{id}', [LeadController::class, 'update']);
+            Route::delete('leads/{id}', [LeadController::class, 'destroy']);
 
             // Client Evaluations (rating)
             Route::get('clients/{clientId}/evaluations', [ClientEvaluationController::class, 'index']);

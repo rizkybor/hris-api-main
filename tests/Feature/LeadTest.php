@@ -1,0 +1,292 @@
+<?php
+
+use App\Interfaces\LeadRepositoryInterface;
+use App\Jobs\RunLeadSearchJob;
+use App\Models\Client;
+use App\Models\Lead;
+use App\Models\LeadSearchRun;
+use App\Models\User;
+use App\Services\Leads\ApifyService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
+use Laravel\Sanctum\Sanctum;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
+
+uses(RefreshDatabase::class);
+
+const LEAD_PERMISSIONS = ['leads-menu', 'leads-list', 'leads-edit', 'leads-delete', 'leads-search', 'leads-convert', 'leads-setting'];
+
+beforeEach(function () {
+    $role = Role::firstOrCreate(['name' => 'manager', 'guard_name' => 'sanctum']);
+    foreach (LEAD_PERMISSIONS as $p) {
+        Permission::firstOrCreate(['name' => $p, 'guard_name' => 'sanctum']);
+    }
+    $role->givePermissionTo(LEAD_PERMISSIONS);
+    $this->user = User::factory()->create();
+    $this->user->assignRole('manager');
+});
+
+function makeLead(array $attrs = []): Lead
+{
+    static $n = 0;
+    $n++;
+
+    return Lead::create(array_merge([
+        'place_id' => "ChIJ{$n}",
+        'name' => "Bisnis {$n}",
+        'category' => 'Klinik Gigi',
+        'location' => 'Jakarta Selatan',
+        'phone' => '0812-3456-789',
+        'has_website' => false,
+        'review_count' => $n,
+        'status' => 'new',
+        'first_seen_at' => now(),
+        'last_seen_at' => now(),
+    ], $attrs));
+}
+
+test('unauthenticated user cannot list leads', function () {
+    $this->getJson('/api/v1/leads/all/paginated?row_per_page=10')->assertStatus(401);
+});
+
+test('user without leads permission is forbidden', function () {
+    Sanctum::actingAs(User::factory()->create());
+    $this->getJson('/api/v1/leads/all/paginated?row_per_page=10')->assertStatus(403);
+});
+
+test('list is paginated, filterable and puts no-website leads first', function () {
+    Sanctum::actingAs($this->user);
+    makeLead(['has_website' => true, 'website' => 'https://a.id', 'review_count' => 999]);
+    makeLead(['review_count' => 5]);
+    makeLead(['review_count' => 50, 'category' => 'Bengkel Motor']);
+
+    $res = $this->getJson('/api/v1/leads/all/paginated?row_per_page=10')->assertOk();
+    expect(collect($res->json('data.data'))->pluck('review_count')->all())->toBe([50, 5, 999]);
+    expect($res->json('data.data.0.whatsapp_number'))->toBe('628123456789');
+
+    $res = $this->getJson('/api/v1/leads/all/paginated?row_per_page=10&category=Bengkel%20Motor')->assertOk();
+    expect($res->json('data.meta.total'))->toBe(1);
+
+    $res = $this->getJson('/api/v1/leads/all/paginated?row_per_page=10&has_website=1')->assertOk();
+    expect($res->json('data.meta.total'))->toBe(1);
+});
+
+test('lead can be updated and deleted', function () {
+    Sanctum::actingAs($this->user);
+    $lead = makeLead();
+
+    $this->putJson("/api/v1/leads/{$lead->id}", ['status' => 'contacted', 'notes' => 'telp senin'])
+        ->assertOk()->assertJsonPath('data.status', 'contacted');
+    $this->putJson("/api/v1/leads/{$lead->id}", ['status' => 'bogus'])->assertStatus(422);
+
+    $this->deleteJson("/api/v1/leads/{$lead->id}")->assertOk();
+    expect(Lead::find($lead->id))->toBeNull();
+    $this->deleteJson("/api/v1/leads/{$lead->id}")->assertStatus(404);
+});
+
+test('bulk update and bulk delete', function () {
+    Sanctum::actingAs($this->user);
+    $a = makeLead();
+    $b = makeLead();
+    $c = makeLead();
+
+    $this->postJson('/api/v1/leads/bulk-update', ['ids' => [$a->id, $b->id], 'data' => ['status' => 'interested']])
+        ->assertOk()->assertJsonPath('data.updated', 2);
+    expect($a->fresh()->status)->toBe('interested')->and($c->fresh()->status)->toBe('new');
+
+    $this->postJson('/api/v1/leads/bulk-update', ['ids' => [$a->id], 'data' => ['status' => 'nope']])->assertStatus(422);
+
+    $this->postJson('/api/v1/leads/bulk-delete', ['ids' => [$a->id, $c->id]])
+        ->assertOk()->assertJsonPath('data.deleted', 2);
+    expect(Lead::count())->toBe(1);
+});
+
+test('lead can be converted to a client exactly once', function () {
+    Sanctum::actingAs($this->user);
+    $lead = makeLead();
+    $payload = ['name' => $lead->name, 'pic_name' => 'Pak Budi', 'pic_phone' => '08123456789'];
+
+    $this->postJson("/api/v1/leads/{$lead->id}/convert-to-client", $payload)
+        ->assertStatus(201)->assertJsonPath('data.status', 'deal');
+    $client = Client::where('name', $lead->name)->first();
+    expect($client)->not->toBeNull()->and($lead->fresh()->client_id)->toBe($client->id);
+
+    $this->postJson("/api/v1/leads/{$lead->id}/convert-to-client", $payload)->assertStatus(422);
+    $this->postJson("/api/v1/leads/{$lead->id}/convert-to-client", [])->assertStatus(422);
+});
+
+test('scraper upsert updates instead of duplicating, flags new websites, keeps deleted leads deleted', function () {
+    $repo = app(LeadRepositoryInterface::class);
+    $lead = makeLead(['place_id' => 'P1']);
+    $gone = makeLead(['place_id' => 'P2']);
+    $gone->delete();
+
+    $result = $repo->upsertScraped([
+        ['place_id' => 'P1', 'name' => 'Baru Nama', 'website' => 'https://x.id', 'review_count' => 10],
+        ['place_id' => 'P2', 'name' => 'Dihapus'],
+        ['place_id' => 'P3', 'name' => 'Lead Baru'],
+    ], 'Apotek', 'Jakarta Barat');
+
+    expect($result)->toBe(['new' => 1, 'updated' => 1]);
+    $lead->refresh();
+    expect($lead->has_website)->toBeTrue()->and($lead->website_detected_at)->not->toBeNull()
+        ->and($lead->category)->toBe('Klinik Gigi'); // original search context kept
+    expect(Lead::find($gone->id))->toBeNull();
+    expect(Lead::where('place_id', 'P3')->first()->category)->toBe('Apotek');
+});
+
+test('report summarises leads', function () {
+    Sanctum::actingAs($this->user);
+    makeLead();
+    makeLead(['has_website' => true]);
+    makeLead(['first_seen_at' => now()->subDays(30)]);
+
+    $res = $this->getJson('/api/v1/leads/report?days=7')->assertOk();
+    expect($res->json('data.summary.total'))->toBe(3)
+        ->and($res->json('data.summary.new'))->toBe(2)
+        ->and($res->json('data.summary.new_no_website'))->toBe(1)
+        ->and($res->json('data.weekly_trend'))->toHaveCount(8)
+        ->and($res->json('data.priority'))->toHaveCount(1);
+});
+
+test('settings categories and locations CRUD', function () {
+    Sanctum::actingAs($this->user);
+    $res = $this->getJson('/api/v1/leads/settings')->assertOk();
+    expect($res->json('data.categories'))->toHaveCount(20)->and($res->json('data.locations'))->toHaveCount(8);
+
+    $id = $this->postJson('/api/v1/leads/settings/categories', ['keyword' => 'salon', 'label' => 'Salon'])
+        ->assertStatus(201)->json('data.id');
+    $this->putJson("/api/v1/leads/settings/categories/{$id}", ['is_active' => false])->assertOk()->assertJsonPath('data.is_active', false);
+    $this->deleteJson("/api/v1/leads/settings/categories/{$id}")->assertOk();
+
+    $id = $this->postJson('/api/v1/leads/settings/locations', ['name' => 'Bekasi'])->assertStatus(201)->json('data.id');
+    $this->deleteJson("/api/v1/leads/settings/locations/{$id}")->assertOk();
+});
+
+test('starting a search queues a run and blocks a second one', function () {
+    Queue::fake();
+    config(['services.apify.token' => 'test-token']);
+    Sanctum::actingAs($this->user);
+
+    $this->postJson('/api/v1/leads/search-runs', ['limit' => 3])->assertStatus(201)->assertJsonPath('data.queries_total', 3);
+    Queue::assertPushed(RunLeadSearchJob::class);
+    $this->postJson('/api/v1/leads/search-runs')->assertStatus(409);
+
+    $run = LeadSearchRun::first();
+    $this->postJson("/api/v1/leads/search-runs/{$run->id}/cancel")->assertOk();
+    expect($run->fresh()->status)->toBe('stopped');
+});
+
+test('search refuses to start without an Apify token', function () {
+    config(['services.apify.token' => null]);
+    Sanctum::actingAs($this->user);
+    $this->postJson('/api/v1/leads/search-runs')->assertStatus(422);
+});
+
+test('search job scrapes via Apify within the free credit and stores leads', function () {
+    config(['services.apify.token' => 'test-token', 'services.apify.allow_paid_usage' => false]);
+    $run = LeadSearchRun::create([
+        'status' => 'queued',
+        'queries' => [['text' => 'apotek di Jakarta Barat', 'category' => 'Apotek', 'location' => 'Jakarta Barat']],
+        'queries_total' => 1,
+        'max_places_per_search' => 10,
+    ]);
+
+    Http::fake([
+        'api.apify.com/v2/users/me/limits' => Http::response(['data' => ['limits' => ['maxMonthlyUsageUsd' => 5], 'current' => ['monthlyUsageUsd' => 1]]]),
+        'api.apify.com/v2/acts/*' => Http::response(['data' => ['id' => 'r1', 'status' => 'RUNNING', 'defaultDatasetId' => 'd1']]),
+        'api.apify.com/v2/actor-runs/*' => Http::response(['data' => ['id' => 'r1', 'status' => 'SUCCEEDED', 'defaultDatasetId' => 'd1']]),
+        'api.apify.com/v2/datasets/*' => Http::response([
+            ['searchString' => 'apotek di Jakarta Barat', 'placeId' => 'A1', 'title' => 'Apotek Sehat', 'phone' => '0811', 'reviewsCount' => 9],
+            ['searchString' => 'apotek di Jakarta Barat', 'placeId' => 'A2', 'title' => 'Apotek Web', 'website' => 'https://w.id'],
+        ]),
+    ]);
+
+    (new RunLeadSearchJob($run->id))->handle(app(ApifyService::class), app(LeadRepositoryInterface::class));
+
+    $run->refresh();
+    expect($run->status)->toBe('succeeded')->and($run->leads_new)->toBe(2)->and($run->places_found)->toBe(2);
+    expect(Lead::where('place_id', 'A1')->first()->has_website)->toBeFalse();
+    Http::assertSent(fn ($req) => str_contains($req->url(), 'maxTotalChargeUsd=3.90'));
+});
+
+test('search job stops when the free credit is used up', function () {
+    config(['services.apify.token' => 'test-token', 'services.apify.allow_paid_usage' => false]);
+    $run = LeadSearchRun::create([
+        'status' => 'queued',
+        'queries' => [['text' => 'x di y', 'category' => 'X', 'location' => 'Y']],
+        'queries_total' => 1,
+    ]);
+    Http::fake(['api.apify.com/v2/users/me/limits' => Http::response(['data' => ['limits' => ['maxMonthlyUsageUsd' => 5], 'current' => ['monthlyUsageUsd' => 4.95]]])]);
+
+    (new RunLeadSearchJob($run->id))->handle(app(ApifyService::class), app(LeadRepositoryInterface::class));
+
+    expect($run->fresh()->status)->toBe('stopped');
+    Http::assertNotSent(fn ($req) => str_contains($req->url(), '/acts/'));
+});
+
+test('leads:import loads a known-leads.json and is safe to rerun', function () {
+    $path = tempnam(sys_get_temp_dir(), 'leads').'.json';
+    file_put_contents($path, json_encode([
+        'P9' => ['place_id' => 'P9', 'name' => 'Klinik X', 'category_query' => 'Klinik Gigi', 'location_query' => 'Jakarta Selatan', 'address' => 'Jl. A', 'phone' => '+62 812-1', 'website' => '', 'rating' => 4.5, 'review_count' => 12, 'business_status' => 'OPERATIONAL', 'maps_url' => 'https://maps', 'first_seen' => '2026-12-01T00:00:00Z'],
+        'P10' => ['place_id' => 'P10', 'name' => 'Toko Y', 'category_query' => 'Toko Bangunan', 'location_query' => 'Tangerang Kota', 'address' => '', 'phone' => '', 'website' => 'https://y.id', 'rating' => '', 'review_count' => '', 'business_status' => '', 'maps_url' => ''],
+    ]));
+
+    $this->artisan('leads:import', ['path' => $path])->expectsOutputToContain('2 lead baru')->assertSuccessful();
+    $this->artisan('leads:import', ['path' => $path])->expectsOutputToContain('0 lead baru, 2 diperbarui')->assertSuccessful();
+
+    $lead = Lead::where('place_id', 'P9')->first();
+    expect($lead->category)->toBe('Klinik Gigi')->and($lead->has_website)->toBeFalse()
+        ->and($lead->first_seen_at->toDateString())->toBe('2026-12-01');
+    expect(Lead::where('place_id', 'P10')->first()->has_website)->toBeTrue();
+    unlink($path);
+});
+
+function csvUpload(string $content, string $name = 'leads.csv'): UploadedFile
+{
+    return UploadedFile::fake()->createWithContent($name, $content);
+}
+
+test('CSV from jcd-leads-finder is imported and re-upload updates instead of duplicating', function () {
+    Sanctum::actingAs($this->user);
+    $csv = "Nama Bisnis,Kategori,Area,Alamat,Telepon,Punya Website,URL Website,Rating,Jumlah Ulasan,Status Bisnis,Link Google Maps\n"
+        ."Klinik A,Klinik Gigi,Jakarta Selatan,\"Jl. A, No 1\",+62 812-1111,TIDAK ADA,,4.9,120,OPERATIONAL,https://www.google.com/maps/search/?api=1&query=Klinik%20A&query_place_id=ChIJaaa\n"
+        ."Toko B,Toko Bangunan,Tangerang Kota,Jl. B,,ya,https://b.id,4,8,OPERATIONAL,https://www.google.com/maps/search/?api=1&query=Toko%20B&query_place_id=ChIJbbb\n"
+        ."Tanpa ID,Apotek,Jakarta Barat,,,TIDAK ADA,,,,,\n";
+
+    $this->post('/api/v1/leads/import-csv', ['file' => csvUpload($csv)], ['Accept' => 'application/json'])
+        ->assertOk()->assertJsonPath('data', ['rows' => 3, 'new' => 2, 'updated' => 0, 'skipped' => 1]);
+
+    $a = Lead::where('place_id', 'ChIJaaa')->first();
+    expect($a->name)->toBe('Klinik A')->and($a->address)->toBe('Jl. A, No 1')->and($a->rating)->toBe(4.9)
+        ->and($a->review_count)->toBe(120)->and($a->has_website)->toBeFalse()->and($a->category)->toBe('Klinik Gigi');
+    expect(Lead::where('place_id', 'ChIJbbb')->first()->has_website)->toBeTrue();
+
+    $a->update(['status' => 'interested']);
+    $this->post('/api/v1/leads/import-csv', ['file' => csvUpload($csv)], ['Accept' => 'application/json'])
+        ->assertOk()->assertJsonPath('data.new', 0)->assertJsonPath('data.updated', 2);
+    expect(Lead::count())->toBe(2)->and($a->fresh()->status)->toBe('interested');
+});
+
+test('CSV import accepts semicolon Excel files and Google Sheet exports with follow-up columns', function () {
+    Sanctum::actingAs($this->user);
+    $csv = "\xEF\xBB\xBFNama Bisnis;Telepon;Rating;Jumlah Ulasan;Status Follow-up;Catatan;Place ID\n"
+        ."Gym C;'+62 813-2222;4,5;1.234;Tertarik;telp lagi;ChIJccc\n";
+
+    $this->post('/api/v1/leads/import-csv', ['file' => csvUpload($csv)], ['Accept' => 'application/json'])->assertOk();
+    $c = Lead::where('place_id', 'ChIJccc')->first();
+    expect($c->phone)->toBe('+62 813-2222')->and($c->rating)->toBe(4.5)->and($c->review_count)->toBe(1234)
+        ->and($c->status)->toBe('interested')->and($c->notes)->toBe('telp lagi');
+});
+
+test('CSV import rejects unknown formats and requires permission', function () {
+    Sanctum::actingAs($this->user);
+    $this->post('/api/v1/leads/import-csv', ['file' => csvUpload("foo,bar\n1,2\n")], ['Accept' => 'application/json'])->assertStatus(422);
+    $this->post('/api/v1/leads/import-csv', [], ['Accept' => 'application/json'])->assertStatus(422);
+
+    Sanctum::actingAs(User::factory()->create());
+    $this->post('/api/v1/leads/import-csv', ['file' => csvUpload("Nama Bisnis,Place ID\nX,Y\n")], ['Accept' => 'application/json'])->assertStatus(403);
+});

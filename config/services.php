@@ -35,6 +35,15 @@ return [
         ],
     ],
 
+    // Leads Finder: Google Maps Scraper on Apify (free monthly credit, no card).
+    'apify' => [
+        'token' => env('APIFY_TOKEN'),
+        'actor' => env('APIFY_ACTOR', 'compass~crawler-google-places'),
+        'max_places_per_search' => (int) env('APIFY_MAX_PLACES_PER_SEARCH', 10),
+        // Keep false: runs are capped at the remaining free credit.
+        'allow_paid_usage' => (bool) env('APIFY_ALLOW_PAID_USAGE', false),
+    ],
+
     'whatsapp' => [
         'api_url' => env('WHATSAPP_API_URL'),
         'token' => env('WHATSAPP_TOKEN'),
