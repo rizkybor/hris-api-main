@@ -127,6 +127,7 @@ class ApifyService
             'business_status' => $status,
             'maps_url' => $item['url'] ?? null,
             'search_string' => $item['searchString'] ?? null,
+            'category_name' => isset($item['categoryName']) ? mb_substr((string) $item['categoryName'], 0, 120) : null,
         ];
     }
 }
