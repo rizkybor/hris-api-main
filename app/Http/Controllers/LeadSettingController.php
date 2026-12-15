@@ -7,6 +7,7 @@ use App\Models\LeadCategory;
 use App\Models\LeadFinderSetting;
 use App\Models\LeadLocation;
 use App\Services\Leads\ApifyService;
+use App\Services\Leads\LeadMessageTemplates;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Routing\Controllers\Middleware;
@@ -31,6 +32,7 @@ class LeadSettingController extends Controller implements HasMiddleware
         return ResponseHelper::jsonResponse(true, 'Lead Settings Retrieved Successfully', [
             'categories' => LeadCategory::orderBy('label')->get(),
             'locations' => LeadLocation::orderBy('name')->get(),
+            'message_templates' => $this->templatesPayload(),
         ], 200);
     }
 
@@ -55,7 +57,7 @@ class LeadSettingController extends Controller implements HasMiddleware
             'keyword' => 'sometimes|required|string|max:255',
             'label' => 'sometimes|required|string|max:255',
             'is_active' => 'sometimes|boolean',
-        ]));
+        ] + LeadMessageTemplates::rules()));
 
         return ResponseHelper::jsonResponse(true, 'Kategori diperbarui', $category, 200);
     }
@@ -67,6 +69,37 @@ class LeadSettingController extends Controller implements HasMiddleware
         return $deleted
             ? ResponseHelper::jsonResponse(true, 'Kategori dihapus', null, 200)
             : ResponseHelper::jsonResponse(false, 'Kategori tidak ditemukan', null, 404);
+    }
+
+    /**
+     * Default WhatsApp/email text for categories without their own. Empty
+     * fields go back to the built-in text.
+     */
+    public function updateMessageTemplates(Request $request)
+    {
+        $data = $request->validate(LeadMessageTemplates::rules());
+
+        $setting = LeadFinderSetting::current();
+        foreach ($data as $field => $value) {
+            $value = is_string($value) ? trim($value) : $value;
+            // Saving the built-in text as-is keeps following future updates of it.
+            $setting->{$field} = filled($value) && $value !== LeadMessageTemplates::BUILT_IN[$field] ? $value : null;
+        }
+        $setting->updated_by = $request->user()?->id;
+        $setting->save();
+
+        return ResponseHelper::jsonResponse(true, 'Template pesan disimpan', $this->templatesPayload(), 200);
+    }
+
+    private function templatesPayload(): array
+    {
+        return [
+            'defaults' => LeadMessageTemplates::defaults(),
+            'built_in' => LeadMessageTemplates::BUILT_IN,
+            'placeholders' => LeadMessageTemplates::PLACEHOLDERS,
+            'company' => LeadMessageTemplates::companyName(),
+            'company_website' => LeadMessageTemplates::COMPANY_WEBSITE,
+        ];
     }
 
     /** Apify account status; the token itself is never returned, only its last 4 chars. */
