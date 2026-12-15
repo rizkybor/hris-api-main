@@ -483,6 +483,9 @@ Route::prefix('v1')
             Route::post('leads/import-csv', [LeadController::class, 'importCsv']);
             Route::post('leads/find-emails', [LeadController::class, 'findEmails']);
             Route::get('leads/settings', [LeadSettingController::class, 'index']);
+            Route::get('leads/settings/apify', [LeadSettingController::class, 'apify']);
+            Route::put('leads/settings/apify', [LeadSettingController::class, 'updateApify']);
+            Route::delete('leads/settings/apify', [LeadSettingController::class, 'clearApify']);
             Route::post('leads/settings/categories', [LeadSettingController::class, 'storeCategory']);
             Route::put('leads/settings/categories/{id}', [LeadSettingController::class, 'updateCategory']);
             Route::delete('leads/settings/categories/{id}', [LeadSettingController::class, 'destroyCategory']);
