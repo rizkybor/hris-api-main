@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Interfaces\LeadRepositoryInterface;
 use App\Models\LeadSearchRun;
 use App\Services\Leads\ApifyService;
+use App\Services\Leads\LeadAutoNote;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Log;
@@ -78,7 +79,10 @@ class RunLeadSearchJob implements ShouldQueue
             $found = 0;
             $new = 0;
             foreach ($batch as $q) {
-                $places = $byQuery->get($q['text'], collect())->all();
+                // Each new lead starts with a note on where it was found and why it is a prospect.
+                $places = $byQuery->get($q['text'], collect())
+                    ->map(fn (array $place) => $place + ['notes' => LeadAutoNote::forPlace($place, $q['text'])])
+                    ->all();
                 $found += count($places);
                 $new += $leads->upsertScraped($places, $q['category'], $q['location'])['new'];
             }

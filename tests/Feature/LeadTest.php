@@ -5,11 +5,13 @@ use App\Jobs\FindLeadEmailsJob;
 use App\Jobs\RunLeadSearchJob;
 use App\Models\Client;
 use App\Models\Lead;
+use App\Models\LeadCategory;
 use App\Models\LeadFinderSetting;
 use App\Models\LeadSearchRun;
 use App\Models\User;
 use App\Services\Leads\ApifyService;
 use App\Services\Leads\LeadEmailFinder;
+use App\Services\Leads\LeadMessageTemplates;
 use App\Support\WebsitePlatform;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -466,4 +468,71 @@ test('Apify token can be set from the backoffice: verified, encrypted, never ret
 
     Sanctum::actingAs(User::factory()->create());
     $this->getJson('/api/v1/leads/settings/apify')->assertStatus(403);
+});
+
+test('a search fills the note of new leads and of existing leads without one', function () {
+    config(['services.apify.token' => 'test-token', 'services.apify.allow_paid_usage' => false]);
+    $kept = makeLead(['place_id' => 'K1', 'notes' => 'Sudah ditelepon, minta proposal.']);
+    $empty = makeLead(['place_id' => 'K2', 'notes' => null]);
+    $run = LeadSearchRun::create([
+        'status' => 'queued',
+        'queries' => [['text' => 'klinik gigi di Jakarta Selatan', 'category' => 'Klinik Gigi', 'location' => 'Jakarta Selatan']],
+        'queries_total' => 1,
+        'max_places_per_search' => 10,
+    ]);
+
+    Http::fake([
+        'api.apify.com/v2/users/me/limits' => Http::response(['data' => ['limits' => ['maxMonthlyUsageUsd' => 5], 'current' => ['monthlyUsageUsd' => 1]]]),
+        'api.apify.com/v2/acts/*' => Http::response(['data' => ['id' => 'r1', 'status' => 'SUCCEEDED', 'defaultDatasetId' => 'd1']]),
+        'api.apify.com/v2/datasets/*' => Http::response([
+            ['searchString' => 'klinik gigi di Jakarta Selatan', 'placeId' => 'N1', 'title' => 'Klinik Senyum', 'categoryName' => 'Dokter gigi', 'phone' => '0812-1111-2222', 'totalScore' => 4.6, 'reviewsCount' => 120, 'website' => 'https://instagram.com/senyum'],
+            ['searchString' => 'klinik gigi di Jakarta Selatan', 'placeId' => 'N2', 'title' => 'Klinik Web', 'phone' => '021-555', 'website' => 'https://www.klinikweb.id/home', 'temporarilyClosed' => true],
+            ['searchString' => 'klinik gigi di Jakarta Selatan', 'placeId' => 'K1', 'title' => 'Lama 1'],
+            ['searchString' => 'klinik gigi di Jakarta Selatan', 'placeId' => 'K2', 'title' => 'Lama 2'],
+        ]),
+    ]);
+
+    (new RunLeadSearchJob($run->id))->handle(app(ApifyService::class), app(LeadRepositoryInterface::class));
+
+    $note = Lead::where('place_id', 'N1')->value('notes');
+    expect($note)->toContain('pencarian "klinik gigi di Jakarta Selatan"')
+        ->toContain('Kategori di Maps: Dokter gigi.')
+        ->toContain('hanya halaman Instagram')
+        ->toContain('WhatsApp')
+        ->toContain('Rating 4,6 dari 120 ulasan.');
+    expect(Lead::where('place_id', 'N2')->value('notes'))
+        ->toContain('Sudah punya website (klinikweb.id)')
+        ->toContain('bukan WhatsApp')
+        ->toContain('Status usaha: Tutup sementara.');
+    expect($kept->fresh()->notes)->toBe('Sudah ditelepon, minta proposal.');
+    expect($empty->fresh()->notes)->toContain('Ditemukan dari Google Maps');
+});
+
+test('message templates: built-in default, per category, editable from settings', function () {
+    Sanctum::actingAs($this->user);
+    $category = LeadCategory::create(['keyword' => 'klinik gigi', 'label' => 'Klinik Gigi', 'is_active' => true]);
+
+    $options = $this->getJson('/api/v1/leads/filter-options')->assertOk()->json('data.message_templates');
+    expect($options['defaults']['wa_template'])->toContain('{nama_usaha}')
+        ->and($options['categories'])->toBe([]);
+
+    $this->putJson("/api/v1/leads/settings/categories/{$category->id}", [
+        'wa_template' => 'Halo {nama_usaha}, khusus klinik gigi.',
+        'email_subject' => 'Website klinik {nama_usaha}',
+    ])->assertOk();
+    $this->putJson('/api/v1/leads/settings/message-templates', ['wa_template' => 'Default baru {nama_usaha}'])
+        ->assertOk()->assertJsonPath('data.defaults.wa_template', 'Default baru {nama_usaha}');
+
+    $options = $this->getJson('/api/v1/leads/filter-options')->assertOk()->json('data.message_templates');
+    expect($options['categories']['klinik gigi']['wa_template'])->toBe('Halo {nama_usaha}, khusus klinik gigi.')
+        ->and($options['categories']['klinik gigi']['email_template'])->toBeNull()
+        ->and($options['defaults']['wa_template'])->toBe('Default baru {nama_usaha}')
+        ->and($options['company'])->not->toBe('');
+
+    // Emptying a default brings back the built-in text.
+    $this->putJson('/api/v1/leads/settings/message-templates', ['wa_template' => ''])
+        ->assertOk()->assertJsonPath('data.defaults.wa_template', LeadMessageTemplates::BUILT_IN['wa_template']);
+
+    Sanctum::actingAs(User::factory()->create());
+    $this->putJson('/api/v1/leads/settings/message-templates', ['wa_template' => 'x'])->assertForbidden();
 });

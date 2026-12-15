@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class LeadFinderSetting extends Model
 {
-    protected $fillable = ['apify_token', 'apify_username', 'max_places_per_search', 'updated_by'];
+    protected $fillable = ['apify_token', 'apify_username', 'max_places_per_search', 'wa_template', 'email_subject', 'email_template', 'updated_by'];
 
     protected $casts = [
         'apify_token' => 'encrypted',

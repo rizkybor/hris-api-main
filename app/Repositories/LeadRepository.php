@@ -5,6 +5,7 @@ namespace App\Repositories;
 use App\Interfaces\ClientRepositoryInterface;
 use App\Interfaces\LeadRepositoryInterface;
 use App\Models\Lead;
+use App\Services\Leads\LeadMessageTemplates;
 use App\Support\WebsitePlatform;
 use Illuminate\Support\Facades\DB;
 
@@ -103,6 +104,8 @@ class LeadRepository implements LeadRepositoryInterface
             'statuses' => Lead::STATUSES,
             'categories' => Lead::query()->whereNotNull('category')->distinct()->orderBy('category')->pluck('category'),
             'locations' => Lead::query()->whereNotNull('location')->distinct()->orderBy('location')->pluck('location'),
+            // WhatsApp/email text per category, filled in by the list.
+            'message_templates' => LeadMessageTemplates::forLeads(),
         ];
     }
 
@@ -217,7 +220,8 @@ class LeadRepository implements LeadRepositoryInterface
                     'category' => $lead->category,
                     'location' => $lead->location,
                     'status' => $lead->status,
-                    'notes' => $lead->notes,
+                    // sales' notes stay; an empty one gets the new note
+                    'notes' => filled($lead->notes) ? $lead->notes : ($place['notes'] ?? null),
                     'first_seen_at' => $lead->first_seen_at,
                     'created_at' => $lead->created_at,
                     // updated, but never overwriting what is already there
@@ -246,7 +250,7 @@ class LeadRepository implements LeadRepositoryInterface
         }
 
         $updateColumns = ['name', 'address', 'phone', 'website', 'rating', 'review_count', 'business_status', 'maps_url',
-            'has_website', 'last_seen_at', 'updated_at', 'email', 'email_source', 'website_detected_at', 'email_checked_at'];
+            'has_website', 'last_seen_at', 'updated_at', 'notes', 'email', 'email_source', 'website_detected_at', 'email_checked_at'];
         foreach (array_chunk($rows, 500) as $chunk) {
             Lead::upsert($chunk, ['place_id'], $updateColumns);
         }
