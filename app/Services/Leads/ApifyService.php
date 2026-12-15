@@ -2,6 +2,7 @@
 
 namespace App\Services\Leads;
 
+use App\Models\LeadFinderSetting;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
@@ -19,16 +20,33 @@ class ApifyService
 
     public function isConfigured(): bool
     {
-        return filled(config('services.apify.token'));
+        return filled(LeadFinderSetting::apifyToken());
     }
 
-    private function client()
+    private function client(?string $token = null)
     {
-        if (! $this->isConfigured()) {
-            throw new RuntimeException('APIFY_TOKEN belum diisi di .env backend.');
+        $token ??= LeadFinderSetting::apifyToken();
+        if (! filled($token)) {
+            throw new RuntimeException('Token Apify belum diisi. Isi di Pencari Leads > Pencarian & Pengaturan.');
         }
 
-        return Http::baseUrl(self::BASE)->withToken(config('services.apify.token'))->acceptJson()->timeout(90);
+        return Http::baseUrl(self::BASE)->withToken($token)->acceptJson()->timeout(90);
+    }
+
+    /**
+     * Check a token against Apify before saving it.
+     *
+     * @return array{username: string|null, plan: string|null}|null null when Apify rejects the token
+     */
+    public function verifyToken(string $token): ?array
+    {
+        $response = $this->client($token)->timeout(20)->get('/users/me');
+        if ($response->status() === 401 || $response->status() === 403) {
+            return null;
+        }
+        $response->throw();
+
+        return ['username' => $response->json('data.username'), 'plan' => $response->json('data.plan.id')];
     }
 
     /**

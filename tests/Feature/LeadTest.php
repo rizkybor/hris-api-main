@@ -5,6 +5,7 @@ use App\Jobs\FindLeadEmailsJob;
 use App\Jobs\RunLeadSearchJob;
 use App\Models\Client;
 use App\Models\Lead;
+use App\Models\LeadFinderSetting;
 use App\Models\LeadSearchRun;
 use App\Models\User;
 use App\Services\Leads\ApifyService;
@@ -12,6 +13,7 @@ use App\Services\Leads\LeadEmailFinder;
 use App\Support\WebsitePlatform;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Laravel\Sanctum\Sanctum;
@@ -425,4 +427,43 @@ test('CSV upload with replace wipes old leads first, and a broken CSV never wipe
     $this->post('/api/v1/leads/import-csv', ['file' => csvUpload($csv), 'replace' => 1], ['Accept' => 'application/json'])
         ->assertOk()->assertJsonPath('data.replaced', 1)->assertJsonPath('data.new', 1);
     expect(Lead::pluck('place_id')->all())->toBe(['P-RE']); // previously deleted lead is back after a full replace
+});
+
+test('Apify token can be set from the backoffice: verified, encrypted, never returned, and used by searches', function () {
+    config(['services.apify.token' => 'env-token-1234']);
+    Sanctum::actingAs($this->user);
+
+    $this->getJson('/api/v1/leads/settings/apify')->assertOk()
+        ->assertJsonPath('data.source', 'env')->assertJsonPath('data.token_hint', '••••1234');
+
+    Http::fake([
+        'api.apify.com/v2/users/me/limits' => Http::response(['data' => ['limits' => ['maxMonthlyUsageUsd' => 5], 'current' => ['monthlyUsageUsd' => 0]]]),
+        'api.apify.com/v2/users/me' => function ($request) {
+            return str_contains($request->header('Authorization')[0] ?? '', 'apify_api_GOODTOKEN')
+                ? Http::response(['data' => ['username' => 'jcd-sales', 'plan' => ['id' => 'FREE']]])
+                : Http::response(['error' => 'invalid'], 401);
+        },
+    ]);
+
+    $this->putJson('/api/v1/leads/settings/apify', ['apify_token' => 'apify_api_BADTOKEN'])->assertStatus(422);
+
+    $res = $this->putJson('/api/v1/leads/settings/apify', ['apify_token' => 'apify_api_GOODTOKEN', 'max_places_per_search' => 7])
+        ->assertOk()->assertJsonPath('data.source', 'backoffice')->assertJsonPath('data.username', 'jcd-sales')
+        ->assertJsonPath('data.max_places_per_search', 7);
+    expect($res->getContent())->not->toContain('apify_api_GOODTOKEN');
+
+    // stored encrypted, used everywhere
+    $raw = DB::table('lead_finder_settings')->value('apify_token');
+    expect($raw)->not->toContain('GOODTOKEN');
+    expect(LeadFinderSetting::apifyToken())->toBe('apify_api_GOODTOKEN')
+        ->and(LeadFinderSetting::maxPlacesPerSearch())->toBe(7);
+
+    // saving without a token keeps the current one
+    $this->putJson('/api/v1/leads/settings/apify', ['max_places_per_search' => 9])->assertOk()->assertJsonPath('data.username', 'jcd-sales');
+
+    // clearing falls back to .env
+    $this->deleteJson('/api/v1/leads/settings/apify')->assertOk()->assertJsonPath('data.source', 'env');
+
+    Sanctum::actingAs(User::factory()->create());
+    $this->getJson('/api/v1/leads/settings/apify')->assertStatus(403);
 });
