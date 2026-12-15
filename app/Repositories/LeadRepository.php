@@ -5,6 +5,7 @@ namespace App\Repositories;
 use App\Interfaces\ClientRepositoryInterface;
 use App\Interfaces\LeadRepositoryInterface;
 use App\Models\Lead;
+use App\Support\WebsitePlatform;
 use Illuminate\Support\Facades\DB;
 
 class LeadRepository implements LeadRepositoryInterface
@@ -27,6 +28,9 @@ class LeadRepository implements LeadRepositoryInterface
         }
         if (isset($filters['has_website']) && $filters['has_website'] !== '') {
             $query->where('has_website', filter_var($filters['has_website'], FILTER_VALIDATE_BOOLEAN));
+        }
+        if (isset($filters['has_email']) && $filters['has_email'] !== '') {
+            filter_var($filters['has_email'], FILTER_VALIDATE_BOOLEAN) ? $query->whereNotNull('email') : $query->whereNull('email');
         }
         if (! empty($filters['new_days'])) {
             $query->where('first_seen_at', '>=', now()->subDays((int) $filters['new_days']));
@@ -136,6 +140,7 @@ class LeadRepository implements LeadRepositoryInterface
                 'new_no_website' => (clone $new)->where('has_website', false)->count(),
                 'now_has_website' => Lead::where('website_detected_at', '>=', $since)->count(),
                 'converted' => Lead::whereNotNull('client_id')->count(),
+                'with_email' => Lead::whereNotNull('email')->count(),
             ],
             'by_status' => $countBy(Lead::query(), 'status'),
             'new_by_category' => $countBy($new, 'category'),
@@ -170,7 +175,8 @@ class LeadRepository implements LeadRepositoryInterface
         $existing = Lead::withTrashed()->whereIn('place_id', array_column($places, 'place_id'))->get()->keyBy('place_id');
 
         foreach ($places as $place) {
-            $hasWebsite = filled($place['website'] ?? null);
+            // A Tokopedia/Shopee shop link is not a website of their own.
+            $hasWebsite = WebsitePlatform::countsAsWebsite($place['website'] ?? null);
             $data = collect($place)->only(['name', 'address', 'phone', 'website', 'rating', 'review_count', 'business_status', 'maps_url'])
                 ->put('has_website', $hasWebsite)->put('last_seen_at', $now)->all();
 
@@ -195,6 +201,7 @@ class LeadRepository implements LeadRepositoryInterface
             }
             if (! $lead->has_website && $hasWebsite) {
                 $data['website_detected_at'] = $now;
+                $data['email_checked_at'] = null; // new website: scan it for an email
             }
             $lead->update($data);
             $updated++;

@@ -6,6 +6,7 @@ use App\Helpers\ResponseHelper;
 use App\Http\Resources\LeadResource;
 use App\Http\Resources\PaginateResource;
 use App\Interfaces\LeadRepositoryInterface;
+use App\Jobs\FindLeadEmailsJob;
 use App\Models\Lead;
 use App\Repositories\LeadRepository;
 use App\Services\Leads\LeadCsvImportService;
@@ -27,7 +28,7 @@ class LeadController extends Controller implements HasMiddleware
             new Middleware(PermissionMiddleware::using(['leads-edit']), only: ['update', 'bulkUpdate']),
             new Middleware(PermissionMiddleware::using(['leads-delete']), only: ['destroy', 'bulkDelete']),
             new Middleware(PermissionMiddleware::using(['leads-convert']), only: ['convertToClient']),
-            new Middleware(PermissionMiddleware::using(['leads-search']), only: ['importCsv']),
+            new Middleware(PermissionMiddleware::using(['leads-search']), only: ['importCsv', 'findEmails']),
         ];
     }
 
@@ -40,6 +41,7 @@ class LeadController extends Controller implements HasMiddleware
             'category' => 'nullable|string',
             'location' => 'nullable|string',
             'has_website' => 'nullable|in:0,1,true,false',
+            'has_email' => 'nullable|in:0,1,true,false',
             'new_days' => 'nullable|integer|min:1|max:365',
             'sort_by' => ['nullable', Rule::in(LeadRepository::SORT_FIELDS)],
             'sort_dir' => ['nullable', Rule::in(['asc', 'desc'])],
@@ -76,7 +78,7 @@ class LeadController extends Controller implements HasMiddleware
 
     public function update(Request $request, string $id)
     {
-        $data = $request->validate($this->editableRules());
+        $data = $this->withEmailSource($request->validate($this->editableRules()));
 
         try {
             return ResponseHelper::jsonResponse(true, 'Lead Updated Successfully', new LeadResource($this->leadRepository->update($id, $data)), 200);
@@ -107,7 +109,7 @@ class LeadController extends Controller implements HasMiddleware
             'ids.*' => 'integer',
             'data' => 'required|array|min:1',
         ]);
-        $data = validator($validated['data'], $this->editableRules())->validate();
+        $data = validator($validated['data'], collect($this->editableRules())->except(['email', 'name', 'phone'])->all())->validate();
 
         try {
             $count = $this->leadRepository->bulkUpdate($validated['ids'], $data);
@@ -188,6 +190,11 @@ class LeadController extends Controller implements HasMiddleware
 
         try {
             $result = $importer->import($request->file('file')->getRealPath());
+            // Look for emails on the new leads' websites in the background.
+            $result['email_scan_queued'] = FindLeadEmailsJob::pendingQuery()->exists();
+            if ($result['email_scan_queued']) {
+                FindLeadEmailsJob::dispatch();
+            }
 
             return ResponseHelper::jsonResponse(true, "{$result['new']} lead baru, {$result['updated']} diperbarui", $result, 200);
         } catch (\RuntimeException $e) {
@@ -195,6 +202,36 @@ class LeadController extends Controller implements HasMiddleware
         } catch (\Throwable $e) {
             return ResponseHelper::jsonResponse(false, 'Internal Server Error: '.$e->getMessage(), null, 500);
         }
+    }
+
+    /**
+     * Scan lead websites for a contact email (background job). With ids: only
+     * those leads; their earlier "nothing found" scan is retried.
+     */
+    public function findEmails(Request $request)
+    {
+        $validated = $request->validate(['ids' => 'nullable|array|max:500', 'ids.*' => 'integer']);
+        $ids = $validated['ids'] ?? null;
+
+        if ($ids) {
+            Lead::whereIn('id', $ids)->whereNull('email')->update(['email_checked_at' => null]);
+        }
+        $pending = FindLeadEmailsJob::pendingQuery($ids)->count();
+        if ($pending > 0) {
+            FindLeadEmailsJob::dispatch($ids);
+        }
+
+        return ResponseHelper::jsonResponse(true, "{$pending} website akan dicek", ['queued' => $pending], 200);
+    }
+
+    /** A hand-typed email is marked manual; clearing it resets the source. */
+    private function withEmailSource(array $data): array
+    {
+        if (array_key_exists('email', $data)) {
+            $data['email_source'] = filled($data['email']) ? 'manual' : null;
+        }
+
+        return $data;
     }
 
     /** Fields sales may edit (scraped fields are refreshed by search runs). */
@@ -205,6 +242,7 @@ class LeadController extends Controller implements HasMiddleware
             'notes' => ['sometimes', 'nullable', 'string', 'max:5000'],
             'name' => ['sometimes', 'required', 'string', 'max:255'],
             'phone' => ['sometimes', 'nullable', 'string', 'max:50'],
+            'email' => ['sometimes', 'nullable', 'email', 'max:255'],
             'category' => ['sometimes', 'nullable', 'string', 'max:255'],
             'location' => ['sometimes', 'nullable', 'string', 'max:255'],
             'address' => ['sometimes', 'nullable', 'string'],

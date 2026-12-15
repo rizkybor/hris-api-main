@@ -18,11 +18,11 @@ class Lead extends Model
     {
         // Only sales-edited fields: scraper refreshes (rating, review count,
         // last_seen_at...) would otherwise flood the activity log every run.
-        return LogOptions::defaults()->logOnly(['status', 'notes', 'client_id'])->logOnlyDirty()->dontSubmitEmptyLogs()->useLogName('Lead');
+        return LogOptions::defaults()->logOnly(['status', 'notes', 'client_id', 'email'])->logOnlyDirty()->dontSubmitEmptyLogs()->useLogName('Lead');
     }
 
     protected $fillable = [
-        'place_id', 'name', 'category', 'location', 'address', 'phone', 'website', 'has_website',
+        'place_id', 'name', 'category', 'location', 'address', 'phone', 'email', 'email_source', 'email_checked_at', 'website', 'has_website',
         'rating', 'review_count', 'business_status', 'maps_url', 'status', 'notes', 'client_id',
         'first_seen_at', 'last_seen_at', 'website_detected_at',
     ];
@@ -34,6 +34,7 @@ class Lead extends Model
         'first_seen_at' => 'datetime',
         'last_seen_at' => 'datetime',
         'website_detected_at' => 'datetime',
+        'email_checked_at' => 'datetime',
     ];
 
     public function client()
@@ -57,6 +58,7 @@ class Lead extends Model
         return $query->where(function ($q) use ($search) {
             $q->where('name', 'like', '%'.$search.'%')
                 ->orWhere('phone', 'like', '%'.$search.'%')
+                ->orWhere('email', 'like', '%'.$search.'%')
                 ->orWhere('address', 'like', '%'.$search.'%')
                 ->orWhere('notes', 'like', '%'.$search.'%');
         });
