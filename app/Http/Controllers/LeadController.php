@@ -16,6 +16,7 @@ use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Routing\Controllers\Middleware;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Spatie\Activitylog\ActivityLogStatus;
 use Spatie\Permission\Middleware\PermissionMiddleware;
 
 class LeadController extends Controller implements HasMiddleware
@@ -214,15 +215,23 @@ class LeadController extends Controller implements HasMiddleware
         try {
             // Validate the file first, so a broken CSV never wipes existing leads.
             $importer->assertReadable($request->file('file')->getRealPath());
-            $result = DB::transaction(function () use ($request, $importer) {
-                $deleted = $request->boolean('replace') ? $this->leadRepository->deleteAll() : 0;
+            // Bulk import: no per-row activity log entries (they'd only say
+            // "created by import" a thousand times and slow the request down).
+            $logStatus = app(ActivityLogStatus::class);
+            $logStatus->disable();
+            try {
+                $result = DB::transaction(function () use ($request, $importer) {
+                    $deleted = $request->boolean('replace') ? $this->leadRepository->deleteAll() : 0;
 
-                return ['replaced' => $deleted] + $importer->import($request->file('file')->getRealPath());
-            });
-            // Look for emails on the new leads' websites in the background.
+                    return ['replaced' => $deleted] + $importer->import($request->file('file')->getRealPath());
+                });
+            } finally {
+                $logStatus->enable();
+            }
+            // Look for emails on the new leads' websites, never inside this request.
             $result['email_scan_queued'] = FindLeadEmailsJob::pendingQuery()->exists();
             if ($result['email_scan_queued']) {
-                FindLeadEmailsJob::dispatch();
+                self::dispatchInBackground(new FindLeadEmailsJob);
             }
 
             return ResponseHelper::jsonResponse(true, "{$result['new']} lead baru, {$result['updated']} diperbarui", $result, 200);
@@ -247,10 +256,20 @@ class LeadController extends Controller implements HasMiddleware
         }
         $pending = FindLeadEmailsJob::pendingQuery($ids)->count();
         if ($pending > 0) {
-            FindLeadEmailsJob::dispatch($ids);
+            self::dispatchInBackground(new FindLeadEmailsJob($ids));
         }
 
         return ResponseHelper::jsonResponse(true, "{$pending} website akan dicek", ['queued' => $pending], 200);
+    }
+
+    /**
+     * Queue a long job. With QUEUE_CONNECTION=sync a plain dispatch would run
+     * it inside the HTTP request (minutes of website/Apify calls -> gateway
+     * timeout), so it runs after the response is sent instead.
+     */
+    public static function dispatchInBackground(object $job): void
+    {
+        config('queue.default') === 'sync' ? dispatch($job)->afterResponse() : dispatch($job);
     }
 
     /** A hand-typed email is marked manual; clearing it resets the source. */
