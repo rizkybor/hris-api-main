@@ -479,6 +479,7 @@ Route::prefix('v1')
             Route::get('leads/report', [LeadController::class, 'report']);
             Route::post('leads/bulk-update', [LeadController::class, 'bulkUpdate']);
             Route::post('leads/bulk-delete', [LeadController::class, 'bulkDelete']);
+            Route::post('leads/delete-all', [LeadController::class, 'deleteAll']);
             Route::post('leads/import-csv', [LeadController::class, 'importCsv']);
             Route::post('leads/find-emails', [LeadController::class, 'findEmails']);
             Route::get('leads/settings', [LeadSettingController::class, 'index']);
