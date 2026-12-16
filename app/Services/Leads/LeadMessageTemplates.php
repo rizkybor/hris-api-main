@@ -16,8 +16,8 @@ class LeadMessageTemplates
 {
     public const FIELDS = ['wa_template', 'email_subject', 'email_template'];
 
-    /** Shown in {website_perusahaan}. */
-    public const COMPANY_WEBSITE = 'www.jcdigital.co.id';
+    /** Shown in {website_perusahaan}; full https URL so WhatsApp and mail apps make it a link. */
+    public const COMPANY_WEBSITE = 'https://jcdigital.co.id';
 
     /** Placeholder => what it becomes (shown as help in the editor). */
     public const PLACEHOLDERS = [
@@ -36,8 +36,9 @@ class LeadMessageTemplates
     public const BUILT_IN = [
         'wa_template' => "{salam}, saya {nama_pengirim} dari {perusahaan}.\n\n"
             ."Saya lihat {nama_usaha} di Google Maps dan sepertinya {status_website}. Kebetulan kami biasa membantu usaha {kategori} membangun website dan sistem online, supaya pelanggan lebih mudah menemukan dan menghubungi.\n\n"
-            ."Kalau berkenan, boleh saya kirimkan beberapa contoh hasil kerja kami? Bisa juga dilihat dulu di {website_perusahaan}.\n\n"
-            ."Terima kasih \u{1F64F}",
+            ."Kalau berkenan, boleh saya kirimkan beberapa contoh hasil kerja kami? Bisa juga dilihat dulu di website kami: {website_perusahaan}\n\n"
+            // No emoji: WhatsApp Desktop shows them as "?" when opened from a link.
+            .'Terima kasih.',
         'email_subject' => 'Website dan sistem online untuk {nama_usaha}',
         'email_template' => "Halo Bapak/Ibu di {nama_usaha},\n\n"
             ."Saya {nama_pengirim} dari {perusahaan}. Kami tim pengembang yang membuat website, aplikasi, dan sistem untuk kebutuhan bisnis.\n\n"

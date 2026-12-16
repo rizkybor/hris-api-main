@@ -234,6 +234,7 @@ class LeadRepository implements LeadRepositoryInterface
                     'category' => $lead->category,
                     'location' => $lead->location,
                     'status' => $lead->status,
+                    'status_changed_at' => $lead->status_changed_at,
                     // sales' notes stay; an empty one gets the new note
                     'notes' => filled($lead->notes) ? $lead->notes : ($place['notes'] ?? null),
                     'first_seen_at' => $lead->first_seen_at,
@@ -250,6 +251,7 @@ class LeadRepository implements LeadRepositoryInterface
                     'category' => $category,
                     'location' => $location,
                     'status' => $place['status'] ?? 'new',
+                    'status_changed_at' => ($place['status'] ?? 'new') !== 'new' ? $now : null,
                     'notes' => $place['notes'] ?? null,
                     'first_seen_at' => $place['first_seen_at'] ?? $now,
                     'created_at' => $now,
