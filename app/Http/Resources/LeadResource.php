@@ -31,6 +31,7 @@ class LeadResource extends JsonResource
             'business_status' => $this->business_status,
             'maps_url' => $this->maps_url,
             'status' => $this->status,
+            'status_changed_at' => $this->status_changed_at,
             'notes' => $this->notes,
             'client_id' => $this->client_id,
             'client' => $this->whenLoaded('client', fn () => $this->client ? ['id' => $this->client->id, 'name' => $this->client->name] : null),

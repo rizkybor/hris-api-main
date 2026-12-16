@@ -35,7 +35,18 @@ class Lead extends Model
         'last_seen_at' => 'datetime',
         'website_detected_at' => 'datetime',
         'email_checked_at' => 'datetime',
+        'status_changed_at' => 'datetime',
     ];
+
+    protected static function booted(): void
+    {
+        // Stamp every follow-up status change (single edit, bulk edit, convert).
+        static::saving(function (Lead $lead) {
+            if ($lead->exists ? $lead->isDirty('status') : ($lead->status && $lead->status !== 'new')) {
+                $lead->status_changed_at = now();
+            }
+        });
+    }
 
     public function client()
     {
