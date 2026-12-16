@@ -164,7 +164,8 @@ test('report summarises leads', function () {
 test('settings categories and locations CRUD', function () {
     Sanctum::actingAs($this->user);
     $res = $this->getJson('/api/v1/leads/settings')->assertOk();
-    expect($res->json('data.categories'))->toHaveCount(20)->and($res->json('data.locations'))->toHaveCount(8);
+    // 20 SME + 10 B2B/niche (Serper) categories; 8 SME + 10 B2B/niche locations.
+    expect($res->json('data.categories'))->toHaveCount(30)->and($res->json('data.locations'))->toHaveCount(18);
 
     $id = $this->postJson('/api/v1/leads/settings/categories', ['keyword' => 'salon', 'label' => 'Salon'])
         ->assertStatus(201)->json('data.id');

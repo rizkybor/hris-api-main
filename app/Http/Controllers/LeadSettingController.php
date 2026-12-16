@@ -8,6 +8,7 @@ use App\Models\LeadFinderSetting;
 use App\Models\LeadLocation;
 use App\Services\Leads\ApifyService;
 use App\Services\Leads\LeadMessageTemplates;
+use App\Services\Leads\SerperService;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Routing\Controllers\Middleware;
@@ -41,6 +42,7 @@ class LeadSettingController extends Controller implements HasMiddleware
         $data = $request->validate([
             'keyword' => 'required|string|max:255',
             'label' => 'required|string|max:255',
+            'niche' => 'nullable|string|in:sme,b2b',
             'is_active' => 'boolean',
         ]);
 
@@ -56,6 +58,7 @@ class LeadSettingController extends Controller implements HasMiddleware
         $category->update($request->validate([
             'keyword' => 'sometimes|required|string|max:255',
             'label' => 'sometimes|required|string|max:255',
+            'niche' => 'sometimes|nullable|string|in:sme,b2b',
             'is_active' => 'sometimes|boolean',
         ] + LeadMessageTemplates::rules()));
 
@@ -170,6 +173,7 @@ class LeadSettingController extends Controller implements HasMiddleware
     {
         $data = $request->validate([
             'name' => 'required|string|max:255',
+            'niche' => 'nullable|string|in:sme,b2b',
             'is_active' => 'boolean',
         ]);
 
@@ -184,6 +188,7 @@ class LeadSettingController extends Controller implements HasMiddleware
         }
         $location->update($request->validate([
             'name' => 'sometimes|required|string|max:255',
+            'niche' => 'sometimes|nullable|string|in:sme,b2b',
             'is_active' => 'sometimes|boolean',
         ]));
 
@@ -197,5 +202,60 @@ class LeadSettingController extends Controller implements HasMiddleware
         return $deleted
             ? ResponseHelper::jsonResponse(true, 'Area dihapus', null, 200)
             : ResponseHelper::jsonResponse(false, 'Area tidak ditemukan', null, 404);
+    }
+
+    /** Serper.dev account status; the key itself is never returned, only its last 4 chars. */
+    public function serper(SerperService $serper)
+    {
+        $setting = LeadFinderSetting::current();
+        $dbKey = $setting->serper_api_key;
+        $envKey = config('services.serper.api_key');
+        $key = $dbKey ?: $envKey;
+
+        return ResponseHelper::jsonResponse(true, 'Serper Settings Retrieved Successfully', [
+            'configured' => filled($key),
+            'source' => $dbKey ? 'backoffice' : ($envKey ? 'env' : null),
+            'key_hint' => $key ? '••••'.substr($key, -4) : null,
+            'updated_at' => $setting->exists ? $setting->updated_at : null,
+            'usage' => filled($key) ? $serper->usageSummary() : null,
+        ], 200);
+    }
+
+    /**
+     * Save a new Serper API key. Leave it out to keep the current one.
+     *
+     * Swapping to a different key (e.g. a new free Serper account after the
+     * first one's one-time 2,500-query quota runs out) resets the usage
+     * counter, since the new key has its own separate quota.
+     */
+    public function updateSerper(Request $request)
+    {
+        $data = $request->validate([
+            'serper_api_key' => ['nullable', 'string', 'min:10', 'max:255'],
+        ]);
+
+        $setting = LeadFinderSetting::current();
+        if (filled($data['serper_api_key'] ?? null)) {
+            $newKey = trim($data['serper_api_key']);
+            if ($newKey !== $setting->serper_api_key) {
+                $setting->serper_usage_count = 0;
+            }
+            $setting->serper_api_key = $newKey;
+        }
+        $setting->updated_by = $request->user()?->id;
+        $setting->save();
+
+        return $this->serper(app(SerperService::class));
+    }
+
+    /** Remove the backoffice key: searches fall back to SERPER_API_KEY in .env (if any). */
+    public function clearSerper()
+    {
+        $setting = LeadFinderSetting::current();
+        if ($setting->exists) {
+            $setting->update(['serper_api_key' => null, 'serper_usage_count' => 0]);
+        }
+
+        return $this->serper(app(SerperService::class));
     }
 }
