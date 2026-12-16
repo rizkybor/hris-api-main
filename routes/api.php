@@ -488,6 +488,9 @@ Route::prefix('v1')
             Route::get('leads/settings/apify', [LeadSettingController::class, 'apify']);
             Route::put('leads/settings/apify', [LeadSettingController::class, 'updateApify']);
             Route::delete('leads/settings/apify', [LeadSettingController::class, 'clearApify']);
+            Route::get('leads/settings/serper', [LeadSettingController::class, 'serper']);
+            Route::put('leads/settings/serper', [LeadSettingController::class, 'updateSerper']);
+            Route::delete('leads/settings/serper', [LeadSettingController::class, 'clearSerper']);
             Route::put('leads/settings/message-templates', [LeadSettingController::class, 'updateMessageTemplates']);
             Route::post('leads/settings/categories', [LeadSettingController::class, 'storeCategory']);
             Route::put('leads/settings/categories/{id}', [LeadSettingController::class, 'updateCategory']);
