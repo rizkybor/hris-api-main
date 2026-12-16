@@ -28,7 +28,7 @@ class LeadColumns
     /** Export = the template columns plus what Google Maps / the backoffice adds. */
     public const EXPORT = [
         ...self::TEMPLATE,
-        'Rating', 'Jumlah Ulasan', 'Status Bisnis', 'Place ID', 'Pertama Ditemukan', 'Terakhir Terlihat', 'Client',
+        'Rating', 'Jumlah Ulasan', 'Status Bisnis', 'Place ID', 'Pertama Ditemukan', 'Terakhir Terlihat', 'Status Diubah', 'Client',
     ];
 
     /** Columns kept as text in Excel (leading zeros, long ids). */

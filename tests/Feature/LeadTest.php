@@ -599,3 +599,41 @@ test('the import template downloads and a filled one is imported', function () {
     Sanctum::actingAs(User::factory()->create());
     $this->get('/api/v1/leads/import-template', ['Accept' => 'application/json'])->assertForbidden();
 });
+
+test('status_changed_at records when the follow-up status last changed', function () {
+    Sanctum::actingAs($this->user);
+    $this->travelTo(now()->setDate(2026, 12, 1)->setTime(9, 0));
+    $lead = makeLead();
+    expect($lead->status_changed_at)->toBeNull();
+
+    // other edits leave it alone
+    $this->putJson("/api/v1/leads/{$lead->id}", ['notes' => 'telp senin'])->assertOk()->assertJsonPath('data.status_changed_at', null);
+
+    $this->travelTo(now()->setDate(2026, 12, 3)->setTime(10, 0));
+    $this->putJson("/api/v1/leads/{$lead->id}", ['status' => 'contacted'])->assertOk();
+    expect($lead->fresh()->status_changed_at->toDateString())->toBe('2026-12-03');
+
+    // same status again, or a scraper refresh: unchanged
+    $this->travelTo(now()->setDate(2026, 12, 5));
+    $this->putJson("/api/v1/leads/{$lead->id}", ['status' => 'contacted', 'notes' => 'balas besok'])->assertOk();
+    app(LeadRepositoryInterface::class)->upsertScraped([['place_id' => $lead->place_id, 'name' => $lead->name, 'phone' => $lead->phone]], 'Klinik Gigi', 'Jakarta Selatan');
+    expect($lead->fresh()->status_changed_at->toDateString())->toBe('2026-12-03')
+        ->and($lead->fresh()->status)->toBe('contacted');
+
+    // bulk edit and convert stamp it too
+    $other = makeLead();
+    $this->postJson('/api/v1/leads/bulk-update', ['ids' => [$other->id], 'data' => ['status' => 'interested']])->assertOk();
+    expect($other->fresh()->status_changed_at->toDateString())->toBe('2026-12-05');
+
+    $this->travelTo(now()->setDate(2026, 12, 7));
+    $this->postJson("/api/v1/leads/{$other->id}/convert-to-client", ['name' => $other->name, 'pic_name' => 'Bu Ani', 'pic_phone' => '08123456780'])->assertStatus(201);
+    expect($other->fresh()->status_changed_at->toDateString())->toBe('2026-12-07');
+
+    $row = collect($this->getJson('/api/v1/leads/all/paginated?row_per_page=10')->assertOk()->json('data.data'))->firstWhere('id', $other->id);
+    expect($row)->toHaveKey('status_changed_at')->and($row['status_changed_at'])->toStartWith('2026-12-07');
+});
+
+test('WhatsApp default text has no emoji and links the company site over https', function () {
+    expect(LeadMessageTemplates::BUILT_IN['wa_template'])->not->toMatch('/[\x{1F300}-\x{1FAFF}]/u')
+        ->and(LeadMessageTemplates::COMPANY_WEBSITE)->toBe('https://jcdigital.co.id');
+});

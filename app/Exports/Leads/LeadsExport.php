@@ -66,6 +66,7 @@ class LeadsExport extends DefaultValueBinder implements FromQuery, WithColumnWid
             $lead->place_id,
             $date($lead->first_seen_at),
             $date($lead->last_seen_at),
+            $date($lead->status_changed_at),
             $lead->client?->name,
         ];
     }
