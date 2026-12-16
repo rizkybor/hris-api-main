@@ -19,12 +19,14 @@ class LeadAutoNote
     ];
 
     /**
-     * @param  array  $place  a normalised Apify place (ApifyService::normalize)
+     * @param  array  $place  a normalised place (ApifyService::normalize or SerperService::search)
      * @param  string|null  $search  the search text that found it ("klinik gigi di Jakarta Selatan")
+     * @param  string  $source  'Google Maps' (SME leads) or 'pencarian Google' (B2B/niche leads via Serper)
      */
-    public static function forPlace(array $place, ?string $search, ?CarbonInterface $foundAt = null): string
+    public static function forPlace(array $place, ?string $search, ?CarbonInterface $foundAt = null, string $source = 'Google Maps'): string
     {
         return self::compose([
+            'source' => $source,
             'search' => $search,
             'found_at' => $foundAt ?? now(),
             'maps_category' => $place['category_name'] ?? null,
@@ -42,6 +44,7 @@ class LeadAutoNote
         $search = collect([$lead->category, $lead->location])->filter()->implode(' di ');
 
         return self::compose([
+            'source' => str_starts_with((string) $lead->place_id, 'serper:') ? 'pencarian Google' : 'Google Maps',
             'search' => $search !== '' ? $search : null,
             'found_at' => $lead->first_seen_at ?? $lead->created_at,
             'maps_category' => null,
@@ -58,7 +61,7 @@ class LeadAutoNote
         $date = $d['found_at'] ? $d['found_at']->copy()->timezone('Asia/Jakarta')->locale('id')->translatedFormat('d M Y') : null;
         $lines = [];
 
-        $lines[] = 'Ditemukan dari Google Maps'
+        $lines[] = 'Ditemukan dari '.($d['source'] ?? 'Google Maps')
             .($d['search'] ? ' (pencarian "'.$d['search'].'")' : '')
             .($date ? ' pada '.$date : '').'.';
 

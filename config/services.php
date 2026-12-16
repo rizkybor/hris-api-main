@@ -44,6 +44,17 @@ return [
         'allow_paid_usage' => (bool) env('APIFY_ALLOW_PAID_USAGE', false),
     ],
 
+    // Leads Finder: B2B/niche leads (distributor, supplier, dst. — bisnis
+    // yang tidak nongol rapi lewat kategori Google Maps) via Serper.dev, Google
+    // Search wrapper. Beda dari Apify: kuota gratis SEKALI seumur akun (bukan
+    // bulanan). Angka default dari halaman harga pihak ketiga per Desember
+    // 2026 — cek ulang di serper.dev/pricing kalau sudah lama tidak dipakai.
+    'serper' => [
+        'api_key' => env('SERPER_API_KEY'),
+        'free_lifetime_cap' => (int) env('SERPER_FREE_CAP', 2500),
+        'allow_paid_usage' => (bool) env('SERPER_ALLOW_PAID_USAGE', false),
+    ],
+
     'whatsapp' => [
         'api_url' => env('WHATSAPP_API_URL'),
         'token' => env('WHATSAPP_TOKEN'),

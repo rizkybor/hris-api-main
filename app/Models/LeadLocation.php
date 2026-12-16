@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class LeadLocation extends Model
 {
-    protected $fillable = ['name', 'is_active'];
+    protected $fillable = ['name', 'niche', 'is_active'];
 
     protected $casts = ['is_active' => 'boolean'];
 }
