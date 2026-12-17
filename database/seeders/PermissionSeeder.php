@@ -395,6 +395,10 @@ class PermissionSeeder extends Seeder
         'leads' => [
             'menu', 'list', 'edit', 'delete', 'search', 'convert', 'setting',
         ],
+        // Social content: posts to the Facebook Page + Instagram (Graph API).
+        'social' => [
+            'menu', 'list', 'create', 'edit', 'delete', 'publish', 'setting',
+        ],
         'clients' => [
             'menu',
             'list',
