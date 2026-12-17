@@ -3,14 +3,19 @@
 <head>
     <meta charset="utf-8">
     @include('pdf.partials.style-letterhead')
+    @php
+        // Same letterhead (kop surat) as every other letter: the Primary /
+        // Secondary artwork picked in the letter form, with the same page
+        // margins letter.blade.php uses (see its notes for the dompdf
+        // quirks behind $topMargin, .letterhead's negative top and .page's
+        // -25mm margin-top).
+        $letterTemplate = ($letter->template ?: 'primary') === 'secondary' ? 'secondary' : 'primary';
+        $topMargin = $letterTemplate === 'secondary' ? 54 : 44;
+    @endphp
     <style>
-        /* Override for the BAST-specific letterhead: centered company
-           block (vs. right-aligned on other letters). The rotated side-stripe
-           tagline itself now lives in the shared style-letterhead partial. */
-        .letterhead-center-bast {
-            text-align: center;
-            margin-bottom: 8mm;
-        }
+        @page { margin: {{ $topMargin }}mm 0 6mm 0; }
+        .letterhead { position: fixed; top: -{{ $topMargin }}mm; left: 0; width: 210mm; height: 297mm; z-index: -1; }
+        .cancelled-stamp { top: {{ 120 - $topMargin }}mm; left: 40mm; }
 
         /* style-letterhead.blade.php's shared .page padding is asymmetric
            (26mm left, 18mm right), so the whole content box -- not just
@@ -18,11 +23,12 @@
            paragraph and table too -- sits shifted right of the physical
            page center. Overridden here with the average of the two so
            total content width is unchanged, just actually centered. */
-        .page { padding-left: 22mm; padding-right: 22mm; }
+        .page { position: relative; z-index: 1; margin-top: -25mm; padding-left: 22mm; padding-right: 22mm; }
 
         .body-content table { width: 100%; border-collapse: collapse; margin: 3mm 0; }
         .body-content table td, .body-content table th { border: 1px solid #94a3b8; padding: 4px 6px; }
         .body-content table th { background-color: #eef2ff; font-weight: bold; }
+        .body-content table p { margin: 0; }
         .body-content ul, .body-content ol { margin: 0 0 3mm 0; padding-left: 18px; }
         .body-content blockquote { margin: 3mm 0; padding-left: 8px; border-left: 3px solid #cbd5e1; color: #475569; }
         /* Matches the Rich Text Editor's own Title/Subtitle/Heading/Sub
@@ -34,21 +40,13 @@
     </style>
 </head>
 <body>
-    <div class="side-stripe"></div>
-    <div class="side-stripe-label">TRANSFORMING IDEAS INTO INTELLIGENT DIGITAL SOLUTIONS</div>
-    <img class="watermark" src="{{ public_path('images/jcd-only-color.png') }}">
-    <div class="footer">+62 878 8279 2511 | contact@jcdigital.co.id | www.jcdigital.co.id</div>
+    <img class="letterhead" src="{{ public_path('images/template-letter-'.$letterTemplate.'.png') }}">
     @if($letter->status === 'cancelled')
         <div class="cancelled-stamp">DIBATALKAN</div>
     @endif
 
     <div class="page">
-        <div class="letterhead-center-bast">
-            <p class="company-name">PT. JENDELA CAKRA DIGITAL</p>
-            <p class="company-address">Jl. Pd. Cabe Raya No.7, Pd. Cabe Udik, Kec. Pamulang, Kota Tangerang Selatan, Banten 15418</p>
-        </div>
-
-        <p style="text-align: center; font-weight: bold; font-size: 12.5pt; margin: 0 0 1mm 0;">BERITA ACARA SERAH TERIMA</p>
+        <p style="text-align: center; font-weight: bold; font-size: 12.5pt; margin: -7mm 0 1mm 0;">BERITA ACARA SERAH TERIMA</p>
         <p style="text-align: center; margin: 0 0 8mm 0;">Nomor: {{ $letter->letter_number }}</p>
 
         <div class="body-content" style="text-align: justify; line-height: 1.6; margin-bottom: {{ $letter->items ? '6mm' : '14mm' }};">
