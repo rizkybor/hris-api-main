@@ -66,12 +66,18 @@ test('user without leads permission is forbidden', function () {
     $this->getJson('/api/v1/leads/all/paginated?row_per_page=10')->assertStatus(403);
 });
 
-test('list is paginated, filterable and puts no-website leads first', function () {
+test('list is paginated, filterable and sorted by the priority rule', function () {
     Sanctum::actingAs($this->user);
     makeLead(['has_website' => true, 'website' => 'https://a.id', 'review_count' => 999]);
     makeLead(['review_count' => 5]);
     makeLead(['review_count' => 50, 'category' => 'Bengkel Motor']);
 
+    // Default priority rule ignores the website: most reviewed first.
+    $res = $this->getJson('/api/v1/leads/all/paginated?row_per_page=10')->assertOk();
+    expect(collect($res->json('data.data'))->pluck('review_count')->all())->toBe([999, 50, 5]);
+
+    // Website pitch (Leads settings): no website first, then most reviewed.
+    LeadFinderSetting::query()->create(['priority_website' => 'without', 'priority_contact' => 'any']);
     $res = $this->getJson('/api/v1/leads/all/paginated?row_per_page=10')->assertOk();
     expect(collect($res->json('data.data'))->pluck('review_count')->all())->toBe([50, 5, 999]);
     expect($res->json('data.data.0.whatsapp_number'))->toBe('628123456789');
@@ -158,14 +164,50 @@ test('report summarises leads', function () {
         ->and($res->json('data.summary.new'))->toBe(2)
         ->and($res->json('data.summary.new_no_website'))->toBe(1)
         ->and($res->json('data.weekly_trend'))->toHaveCount(8)
-        ->and($res->json('data.priority'))->toHaveCount(1);
+        // Default priority rule ignores the website: both new leads count.
+        ->and($res->json('data.priority_rule'))->toBe(['website' => 'any', 'contact' => 'any'])
+        ->and($res->json('data.summary.new_priority'))->toBe(2)
+        ->and($res->json('data.priority'))->toHaveCount(2);
+});
+
+test('the priority rule is a setting that drives the report and the list order', function () {
+    Sanctum::actingAs($this->user);
+    $noSite = makeLead(['name' => 'Tanpa Situs', 'review_count' => 1]);
+    $withSite = makeLead(['name' => 'Ada Situs', 'has_website' => true, 'review_count' => 50, 'email' => 'sales@ada.co.id']);
+
+    $this->putJson('/api/v1/leads/settings/priority', ['website' => 'nope', 'contact' => 'any'])->assertJsonValidationErrors('website');
+    $this->getJson('/api/v1/leads/settings')->assertOk()->assertJsonPath('data.priority', ['website' => 'any', 'contact' => 'any']);
+
+    // Website pitch: no website first.
+    $this->putJson('/api/v1/leads/settings/priority', ['website' => 'without', 'contact' => 'any'])->assertOk()
+        ->assertJsonPath('data', ['website' => 'without', 'contact' => 'any']);
+    $report = $this->getJson('/api/v1/leads/report?days=7')->json('data');
+    expect(collect($report['priority'])->pluck('id')->all())->toBe([$noSite->id])
+        ->and($report['weekly_trend'][7]['priority'])->toBe(1);
+    expect($this->getJson('/api/v1/leads/all/paginated?row_per_page=10')->json('data.data.0.id'))->toBe($noSite->id);
+
+    // Established companies reachable by email first.
+    $this->putJson('/api/v1/leads/settings/priority', ['website' => 'with', 'contact' => 'email'])->assertOk();
+    $report = $this->getJson('/api/v1/leads/report?days=7')->json('data');
+    expect(collect($report['priority'])->pluck('id')->all())->toBe([$withSite->id])
+        ->and($report['summary']['new_priority'])->toBe(1);
+    expect($this->getJson('/api/v1/leads/all/paginated?row_per_page=10')->json('data.data.0.id'))->toBe($withSite->id);
+
+    Sanctum::actingAs(User::factory()->create());
+    $this->putJson('/api/v1/leads/settings/priority', ['website' => 'any', 'contact' => 'any'])->assertForbidden();
 });
 
 test('settings categories and locations CRUD', function () {
     Sanctum::actingAs($this->user);
     $res = $this->getJson('/api/v1/leads/settings')->assertOk();
-    // 20 SME + 10 B2B/niche (Serper) categories; 8 SME + 10 B2B/niche locations.
-    expect($res->json('data.categories'))->toHaveCount(30)->and($res->json('data.locations'))->toHaveCount(18);
+    // Google Maps: 20 original SME (19 now off) + 7 distributors; Google Search:
+    // 10 maritime suppliers + 3 maritime buyers. Locations: 10 Maps + 10 Search.
+    expect($res->json('data.categories'))->toHaveCount(40)->and($res->json('data.locations'))->toHaveCount(20);
+    $active = collect($res->json('data.categories'))->where('is_active', true);
+    expect($active->where('niche', 'sme'))->toHaveCount(8)
+        ->and($active->where('niche', 'b2b'))->toHaveCount(13)
+        ->and($active->where('niche', 'sme')->pluck('keyword'))->not->toContain('klinik gigi')
+        ->and($active->pluck('keyword'))->toContain('distributor sembako', 'galangan kapal');
 
     $id = $this->postJson('/api/v1/leads/settings/categories', ['keyword' => 'salon', 'label' => 'Salon'])
         ->assertStatus(201)->json('data.id');
@@ -635,6 +677,22 @@ test('status_changed_at records when the follow-up status last changed', functio
 });
 
 test('WhatsApp default text has no emoji and links the company site over https', function () {
-    expect(LeadMessageTemplates::BUILT_IN['wa_template'])->not->toMatch('/[\x{1F300}-\x{1FAFF}]/u')
-        ->and(LeadMessageTemplates::COMPANY_WEBSITE)->toBe('https://jcdigital.co.id');
+    foreach (LeadMessageTemplates::presets() as $preset) {
+        expect($preset['wa_template'])->not->toMatch('/[\x{1F300}-\x{1FAFF}]/u')->toContain('{website_perusahaan}');
+    }
+    expect(LeadMessageTemplates::COMPANY_WEBSITE)->toBe('https://jcdigital.co.id');
+});
+
+test('the built-in text is the order-system pitch and both presets reach the editor', function () {
+    Sanctum::actingAs($this->user);
+    expect(LeadMessageTemplates::BUILT_IN['email_subject'])->toContain('Cek alur order');
+
+    $templates = $this->getJson('/api/v1/leads/settings')->assertOk()->json('data.message_templates');
+    expect(collect($templates['presets'])->pluck('key')->all())->toBe(['order_system', 'website'])
+        ->and($templates['built_in']['wa_template'])->toBe($templates['presets'][0]['wa_template']);
+
+    // Saving the website preset as the default keeps it (it is not the built-in).
+    $website = $templates['presets'][1];
+    $this->putJson('/api/v1/leads/settings/message-templates', collect($website)->only(['wa_template', 'email_subject', 'email_template'])->all())
+        ->assertOk()->assertJsonPath('data.defaults.email_subject', 'Website dan sistem online untuk {nama_usaha}');
 });
