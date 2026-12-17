@@ -83,6 +83,7 @@ use App\Http\Controllers\ProjectTaskCommentController;
 use App\Http\Controllers\ProjectTaskController;
 use App\Http\Controllers\ProjectUatController;
 use App\Http\Controllers\ProposalController;
+use App\Http\Controllers\PublicInstagramController;
 use App\Http\Controllers\PublicScreeningController;
 use App\Http\Controllers\PurchaseOrderController;
 use App\Http\Controllers\RegionController;
@@ -165,6 +166,11 @@ Route::prefix('v1')
         Route::get('public/screening/form', [PublicScreeningController::class, 'form'])->middleware('throttle:60,1');
         Route::post('public/screening', [PublicScreeningController::class, 'store'])->middleware('throttle:screening-submit');
         Route::put('public/screening/{token}', [PublicScreeningController::class, 'update'])->middleware('throttle:60,1');
+
+        // Latest Instagram posts for the company website (cached, no login).
+        Route::get('public/instagram/latest', [PublicInstagramController::class, 'latest'])->middleware('throttle:60,1');
+        Route::get('public/instagram/{id}/image', [PublicInstagramController::class, 'image'])
+            ->where('id', '[0-9]+')->middleware('throttle:240,1')->name('public.instagram.image');
 
         Route::middleware('auth:sanctum')->group(function () {
             Route::get('me', [AuthController::class, 'me']);

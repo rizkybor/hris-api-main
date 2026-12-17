@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Helpers\ResponseHelper;
 use App\Models\SocialSetting;
+use App\Services\Social\InstagramFeed;
 use App\Services\Social\MetaGraphService;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
@@ -97,6 +98,7 @@ class SocialSettingController extends Controller implements HasMiddleware
         }
         $setting->save();
 
+        InstagramFeed::forget();
         activity('Social')->causedBy($request->user())->withProperties(['page' => $page['name'], 'instagram' => $page['ig_username']])->event('social_connected')->log('Facebook Page terhubung ke Konten Sosial');
 
         return ResponseHelper::jsonResponse(true, 'Facebook Page terhubung', $this->payload($setting), 200);
@@ -129,6 +131,7 @@ class SocialSettingController extends Controller implements HasMiddleware
                 'ig_user_id' => null, 'ig_username' => null, 'connected_at' => null,
                 'updated_by' => $request->user()?->id,
             ])->save();
+            InstagramFeed::forget();
             activity('Social')->causedBy($request->user())->event('social_disconnected')->log('Facebook Page diputus dari Konten Sosial');
         }
 
