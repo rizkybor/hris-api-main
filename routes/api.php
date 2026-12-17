@@ -18,6 +18,9 @@ use App\Http\Controllers\ClientController;
 use App\Http\Controllers\LeadController;
 use App\Http\Controllers\LeadSearchController;
 use App\Http\Controllers\LeadSettingController;
+use App\Http\Controllers\SocialImportController;
+use App\Http\Controllers\SocialPostController;
+use App\Http\Controllers\SocialSettingController;
 use App\Http\Controllers\ClientEvaluationController;
 use App\Http\Controllers\ClientTaskListController;
 use App\Http\Controllers\ClientTaskPaymentController;
@@ -506,6 +509,24 @@ Route::prefix('v1')
             Route::get('leads/{id}', [LeadController::class, 'show']);
             Route::put('leads/{id}', [LeadController::class, 'update']);
             Route::delete('leads/{id}', [LeadController::class, 'destroy']);
+
+            // Konten Sosial (Facebook Page + Instagram)
+            Route::get('social/settings', [SocialSettingController::class, 'show']);
+            Route::post('social/settings/connect', [SocialSettingController::class, 'connect'])->middleware('throttle:10,1');
+            Route::post('social/settings/test', [SocialSettingController::class, 'test'])->middleware('throttle:20,1');
+            Route::delete('social/settings', [SocialSettingController::class, 'disconnect']);
+            Route::put('social/settings/google', [SocialSettingController::class, 'updateGoogle'])->middleware('throttle:10,1');
+            Route::delete('social/settings/google', [SocialSettingController::class, 'clearGoogle']);
+            Route::post('social/drive/folder', [SocialPostController::class, 'driveFolder'])->middleware('throttle:30,1');
+            Route::post('social/import/preview', [SocialImportController::class, 'preview'])->middleware('throttle:10,1');
+            Route::post('social/import', [SocialImportController::class, 'store'])->middleware('throttle:5,1');
+            Route::get('social/posts', [SocialPostController::class, 'index']);
+            Route::post('social/posts', [SocialPostController::class, 'store']);
+            Route::get('social/posts/{id}', [SocialPostController::class, 'show']);
+            Route::put('social/posts/{id}', [SocialPostController::class, 'update']);
+            Route::post('social/posts/{id}/publish', [SocialPostController::class, 'publish'])->middleware('throttle:30,1');
+            Route::post('social/posts/{id}/mark', [SocialPostController::class, 'mark']);
+            Route::delete('social/posts/{id}', [SocialPostController::class, 'destroy']);
 
             // Client Evaluations (rating)
             Route::get('clients/{clientId}/evaluations', [ClientEvaluationController::class, 'index']);

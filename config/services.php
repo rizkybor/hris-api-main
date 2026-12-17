@@ -49,6 +49,20 @@ return [
     // Search wrapper. Beda dari Apify: kuota gratis SEKALI seumur akun (bukan
     // bulanan). Angka default dari halaman harga pihak ketiga per Desember
     // 2026 — cek ulang di serper.dev/pricing kalau sudah lama tidak dipakai.
+    // Meta (Facebook Page + Instagram) for Konten Sosial. App ID/secret can
+    // also be filled in from the backoffice; the backoffice value wins.
+    'meta' => [
+        'app_id' => env('META_APP_ID'),
+        'app_secret' => env('META_APP_SECRET'),
+        'graph_version' => env('META_GRAPH_VERSION', 'v27.0'),
+    ],
+
+    // Google Drive/Sheets (read-only, files shared "anyone with the link")
+    // for Konten Sosial media folders and the content-calendar import.
+    'google_drive' => [
+        'api_key' => env('GOOGLE_API_KEY'),
+    ],
+
     'serper' => [
         'api_key' => env('SERPER_API_KEY'),
         'free_lifetime_cap' => (int) env('SERPER_FREE_CAP', 2500),
