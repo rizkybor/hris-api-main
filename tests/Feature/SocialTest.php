@@ -455,11 +455,20 @@ it('imports the content calendar sheet once', function () {
     ]);
     $url = 'https://docs.google.com/spreadsheets/d/SHEET123456789012345/edit?usp=sharing';
 
-    $this->postJson('/api/v1/social/import/preview', ['url' => $url])->assertOk()
+    $preview = $this->postJson('/api/v1/social/import/preview', ['url' => $url])->assertOk()
         ->assertJsonPath('data.summary.new', 4)->assertJsonPath('data.summary.published', 2)
-        ->assertJsonPath('data.summary.cancelled', 1)->assertJsonPath('data.summary.draft', 1);
+        ->assertJsonPath('data.summary.cancelled', 1)->assertJsonPath('data.summary.draft', 1)
+        ->json('data.rows');
+    $keyOf = fn (string $prefix) => collect($preview)->first(fn ($r) => str_starts_with($r['title'], $prefix))['key'];
 
-    $this->postJson('/api/v1/social/import', ['url' => $url])->assertOk()->assertJsonPath('data.created', 4);
+    // Only the picked rows are imported.
+    $this->postJson('/api/v1/social/import', ['url' => $url, 'keys' => []])->assertStatus(422)->assertJsonValidationErrors('keys');
+    $this->postJson('/api/v1/social/import', ['url' => $url, 'keys' => [$keyOf('E01'), $keyOf('P20')]])->assertOk()
+        ->assertJsonPath('data.created', 2)->assertJsonPath('data.skipped', 0);
+    expect(SocialPost::pluck('title')->all())->toHaveCount(2);
+
+    // Without keys: every new row; the two already imported are skipped.
+    $this->postJson('/api/v1/social/import', ['url' => $url])->assertOk()->assertJsonPath('data.created', 2)->assertJsonPath('data.skipped', 2);
     $this->postJson('/api/v1/social/import', ['url' => $url])->assertOk()->assertJsonPath('data.created', 0)->assertJsonPath('data.skipped', 4);
 
     $f3 = SocialPost::with('media')->where('title', 'like', 'F3%')->first();
