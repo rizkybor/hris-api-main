@@ -219,6 +219,36 @@ it('waits for instagram to process a reel and publishes with the cover', functio
     expect(Http::recorded(fn (HttpRequest $r) => str_ends_with($r->url(), '/1784/media'))->count())->toBe(1); // container not recreated
 });
 
+it('uses an image in a reels post as the cover, else the video second', function () {
+    connectSocial();
+    fakeDriveFolder([
+        ['id' => 'VID', 'name' => 'video.mp4', 'mimeType' => 'video/mp4', 'size' => '2048', 'videoMediaMetadata' => ['width' => 1080, 'height' => 1920, 'durationMillis' => 20000]],
+        ['id' => 'IMG', 'name' => 'gambar.png', 'mimeType' => 'image/png', 'size' => '100', 'imageMediaMetadata' => ['width' => 1080, 'height' => 1920]],
+        ['id' => 'COV', 'name' => 'cover.png', 'mimeType' => 'image/png', 'size' => '100', 'imageMediaMetadata' => ['width' => 1080, 'height' => 1920]],
+    ]);
+    $save = fn (array $media, array $extra = []) => $this->postJson('/api/v1/social/posts', $extra + [
+        'format' => 'reels', 'caption' => 'Reel', 'targets' => ['instagram'], 'drive_folder_url' => DRIVE_FOLDER, 'media' => $media, 'action' => 'draft',
+    ])->assertCreated()->json('data');
+
+    // Sent as plain items (e.g. picked while the format was Feed): the image becomes the cover.
+    $one = $save([['kind' => 'drive', 'drive_file_id' => 'VID'], ['kind' => 'drive', 'drive_file_id' => 'IMG']]);
+    expect(collect($one['media'])->firstWhere('name', 'gambar.png')['role'])->toBe('cover');
+
+    // A file named cover wins over other images; a second image is still too many items.
+    $this->postJson('/api/v1/social/posts', [
+        'format' => 'reels', 'targets' => ['instagram'], 'drive_folder_url' => DRIVE_FOLDER, 'action' => 'draft',
+        'media' => [['kind' => 'drive', 'drive_file_id' => 'VID'], ['kind' => 'drive', 'drive_file_id' => 'IMG'], ['kind' => 'drive', 'drive_file_id' => 'COV']],
+    ])->assertStatus(422)->assertJsonValidationErrors('media');
+
+    // No image: the cover comes from the chosen second.
+    $two = $save([['kind' => 'drive', 'drive_file_id' => 'VID']], ['cover_offset_ms' => 1300]);
+    expect(collect($two['media'])->pluck('role')->all())->toBe(['item'])->and($two['cover_offset_ms'])->toBe(1300);
+
+    // Feed has no cover: a cover role is turned back into a normal item.
+    $feed = $save([['kind' => 'drive', 'drive_file_id' => 'COV', 'role' => 'cover']], ['format' => 'feed']);
+    expect(collect($feed['media'])->pluck('role')->all())->toBe(['item']);
+});
+
 it('posts every story frame and a facebook story', function () {
     connectSocial();
     $n = 0;
