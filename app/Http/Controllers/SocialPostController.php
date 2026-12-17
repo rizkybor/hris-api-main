@@ -249,7 +249,7 @@ class SocialPostController extends Controller implements HasMiddleware
 
         $targets = array_values(array_unique($data['targets']));
         $caption = filled($data['caption'] ?? null) ? trim($data['caption']) : null;
-        $media = $this->resolveMedia($data['media'] ?? [], $request, $post, $data['drive_folder_url'] ?? null, $drive);
+        $media = $this->coverRoles($data['format'], $this->resolveMedia($data['media'] ?? [], $request, $post, $data['drive_folder_url'] ?? null, $drive));
         $items = array_values(array_filter($media, fn ($m) => $m['role'] === 'item'));
         $cover = collect($media)->firstWhere('role', 'cover');
 
@@ -369,6 +369,33 @@ class SocialPostController extends Controller implements HasMiddleware
                 ]));
             }
         }
+    }
+
+    /**
+     * Only Reels have a cover. A Reels post with its video plus an image
+     * (e.g. cover.png from the Drive folder) uses that image as the cover
+     * automatically, preferring one named cover/sampul/thumbnail; without
+     * an image the cover comes from cover_offset_ms (a second in the video).
+     */
+    private function coverRoles(string $format, array $media): array
+    {
+        if ($format !== 'reels') {
+            return array_map(fn ($m) => ['role' => 'item'] + $m, $media);
+        }
+        if (collect($media)->contains('role', 'cover')) {
+            return $media;
+        }
+        $items = array_filter($media, fn ($m) => $m['role'] === 'item');
+        $images = array_filter($items, fn ($m) => $m['type'] === 'image');
+        if (! $images || count(array_filter($items, fn ($m) => $m['type'] === 'video')) !== 1) {
+            return $media;
+        }
+        $name = fn ($m) => (string) ($m['model']->name ?? $m['attrs']['name'] ?? '');
+        $pick = collect($images)->keys()->first(fn ($k) => preg_match('/cover|sampul|thumbnail/i', $name($media[$k])))
+            ?? array_key_first($images);
+        $media[$pick]['role'] = 'cover';
+
+        return $media;
     }
 
     /** Shape rules that hold even for drafts. */
