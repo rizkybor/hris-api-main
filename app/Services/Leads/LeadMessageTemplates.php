@@ -33,24 +33,65 @@ class LeadMessageTemplates
         '{website_perusahaan}' => 'Website perusahaan kita',
     ];
 
-    public const BUILT_IN = [
-        'wa_template' => "{salam}, saya {nama_pengirim} dari {perusahaan}.\n\n"
-            ."Saya lihat {nama_usaha} di Google Maps dan sepertinya {status_website}. Kebetulan kami biasa membantu usaha {kategori} membangun website dan sistem online, supaya pelanggan lebih mudah menemukan dan menghubungi.\n\n"
-            ."Kalau berkenan, boleh saya kirimkan beberapa contoh hasil kerja kami? Bisa juga dilihat dulu di website kami: {website_perusahaan}\n\n"
-            // No emoji: WhatsApp Desktop shows them as "?" when opened from a link.
-            .'Terima kasih.',
-        'email_subject' => 'Website dan sistem online untuk {nama_usaha}',
-        'email_template' => "Halo Bapak/Ibu di {nama_usaha},\n\n"
-            ."Saya {nama_pengirim} dari {perusahaan}. Kami tim pengembang yang membuat website, aplikasi, dan sistem untuk kebutuhan bisnis.\n\n"
-            ."Saya menemukan {nama_usaha} saat mencari {kategori} di {lokasi} lewat Google Maps, dan sepertinya {status_website}. Sekarang banyak orang mencari dan membandingkan dulu di Google sebelum datang atau menghubungi, jadi website yang rapi dengan info layanan dan kontak yang jelas biasanya cukup membantu mendatangkan pelanggan baru.\n\n"
-            ."Kami bisa membantu mulai dari website profil sampai sistem pemesanan atau booking online, disesuaikan dengan kebutuhan {nama_usaha}. Contoh hasil kerja kami bisa dilihat di {website_perusahaan}.\n\n"
-            ."Kalau Bapak/Ibu tertarik, saya dengan senang hati menjelaskan lebih lanjut lewat telepon atau bertemu langsung, tanpa biaya. Cukup balas email ini dengan waktu yang paling nyaman.\n\n"
-            ."Terima kasih atas waktunya.\n\n"
-            ."Salam,\n"
-            ."{nama_pengirim}\n"
-            ."{perusahaan}\n"
-            .'{website_perusahaan}',
+    /**
+     * Ready-made text sets the editor offers as a starting point ("Pakai
+     * contoh"), so the sales pitch can change direction without code. No
+     * emoji: WhatsApp Desktop shows them as "?" when opened from a link.
+     */
+    public const PRESETS = [
+        'order_system' => [
+            'label' => 'Sistem order (B2B)',
+            'wa_template' => "{salam}, saya {nama_pengirim} dari {perusahaan}.\n\n"
+                ."Saya menemukan {nama_usaha} saat mencari {kategori} di {lokasi}. Kami membangun sistem order untuk perusahaan supplier dan distributor: permintaan harga, penawaran, PO, pengiriman, sampai invoice dalam satu tempat, supaya tidak tercecer di WhatsApp dan Excel.\n\n"
+                ."Kalau berkenan, kami bisa bantu cek alur order {nama_usaha} secara gratis, cukup 30 menit lewat telepon atau video call. Hasilnya catatan bagian mana yang bisa dipercepat, tanpa kewajiban apa pun.\n\n"
+                ."Profil kami: {website_perusahaan}\n\n"
+                .'Terima kasih.',
+            'email_subject' => 'Cek alur order gratis 30 menit untuk {nama_usaha}',
+            'email_template' => "Halo Bapak/Ibu di {nama_usaha},\n\n"
+                ."Saya {nama_pengirim} dari {perusahaan}. Kami membangun sistem order management dan procurement untuk perusahaan, termasuk di sektor maritim dan distribusi.\n\n"
+                ."Saya menemukan {nama_usaha} saat mencari {kategori} di {lokasi}. Di banyak supplier dan distributor, permintaan harga, penawaran, PO, dan status pengiriman masih tersebar di WhatsApp, email, dan Excel, sehingga mudah terlewat dan sulit dipantau.\n\n"
+                ."Kami menawarkan sesi cek alur order gratis selama 30 menit lewat telepon atau video call. Kami pelajari alur order {nama_usaha} saat ini, lalu kirimkan catatan singkat bagian mana yang bisa dipercepat atau dirapikan. Tidak ada kewajiban apa pun setelahnya.\n\n"
+                ."Kalau Bapak/Ibu berkenan, cukup balas email ini dengan waktu yang paling nyaman. Profil kami bisa dilihat di {website_perusahaan}.\n\n"
+                ."Terima kasih atas waktunya.\n\n"
+                ."Salam,\n"
+                ."{nama_pengirim}\n"
+                ."{perusahaan}\n"
+                .'{website_perusahaan}',
+        ],
+        'website' => [
+            'label' => 'Website (UMKM)',
+            'wa_template' => "{salam}, saya {nama_pengirim} dari {perusahaan}.\n\n"
+                ."Saya lihat {nama_usaha} di Google Maps dan sepertinya {status_website}. Kebetulan kami biasa membantu usaha {kategori} membangun website dan sistem online, supaya pelanggan lebih mudah menemukan dan menghubungi.\n\n"
+                ."Kalau berkenan, boleh saya kirimkan beberapa contoh hasil kerja kami? Bisa juga dilihat dulu di website kami: {website_perusahaan}\n\n"
+                .'Terima kasih.',
+            'email_subject' => 'Website dan sistem online untuk {nama_usaha}',
+            'email_template' => "Halo Bapak/Ibu di {nama_usaha},\n\n"
+                ."Saya {nama_pengirim} dari {perusahaan}. Kami tim pengembang yang membuat website, aplikasi, dan sistem untuk kebutuhan bisnis.\n\n"
+                ."Saya menemukan {nama_usaha} saat mencari {kategori} di {lokasi} lewat Google Maps, dan sepertinya {status_website}. Sekarang banyak orang mencari dan membandingkan dulu di Google sebelum datang atau menghubungi, jadi website yang rapi dengan info layanan dan kontak yang jelas biasanya cukup membantu mendatangkan pelanggan baru.\n\n"
+                ."Kami bisa membantu mulai dari website profil sampai sistem pemesanan atau booking online, disesuaikan dengan kebutuhan {nama_usaha}. Contoh hasil kerja kami bisa dilihat di {website_perusahaan}.\n\n"
+                ."Kalau Bapak/Ibu tertarik, saya dengan senang hati menjelaskan lebih lanjut lewat telepon atau bertemu langsung, tanpa biaya. Cukup balas email ini dengan waktu yang paling nyaman.\n\n"
+                ."Terima kasih atas waktunya.\n\n"
+                ."Salam,\n"
+                ."{nama_pengirim}\n"
+                ."{perusahaan}\n"
+                .'{website_perusahaan}',
+        ],
     ];
+
+    /** Used until someone writes a default in Leads settings. */
+    public const BUILT_IN_PRESET = 'order_system';
+
+    public const BUILT_IN = [
+        'wa_template' => self::PRESETS[self::BUILT_IN_PRESET]['wa_template'],
+        'email_subject' => self::PRESETS[self::BUILT_IN_PRESET]['email_subject'],
+        'email_template' => self::PRESETS[self::BUILT_IN_PRESET]['email_template'],
+    ];
+
+    /** Presets for the editor: [{key, label, wa_template, email_subject, email_template}]. */
+    public static function presets(): array
+    {
+        return collect(self::PRESETS)->map(fn ($p, $key) => ['key' => $key, ...$p])->values()->all();
+    }
 
     /** The default set: the finder setting's text where filled, else the built-in. */
     public static function defaults(): array

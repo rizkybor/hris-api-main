@@ -12,6 +12,7 @@ use App\Services\Leads\SerperService;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Routing\Controllers\Middleware;
+use Illuminate\Validation\Rule;
 use Spatie\Permission\Middleware\PermissionMiddleware;
 
 /**
@@ -34,7 +35,25 @@ class LeadSettingController extends Controller implements HasMiddleware
             'categories' => LeadCategory::orderBy('label')->get(),
             'locations' => LeadLocation::orderBy('name')->get(),
             'message_templates' => $this->templatesPayload(),
+            'priority' => LeadFinderSetting::priorityRule(),
         ], 200);
+    }
+
+    /** Which leads count as priority in the report and the list's default order. */
+    public function updatePriority(Request $request)
+    {
+        $data = $request->validate([
+            'website' => ['required', Rule::in(LeadFinderSetting::PRIORITY_WEBSITE)],
+            'contact' => ['required', Rule::in(LeadFinderSetting::PRIORITY_CONTACT)],
+        ]);
+
+        $setting = LeadFinderSetting::current();
+        $setting->priority_website = $data['website'];
+        $setting->priority_contact = $data['contact'];
+        $setting->updated_by = $request->user()?->id;
+        $setting->save();
+
+        return ResponseHelper::jsonResponse(true, 'Prioritas leads disimpan', LeadFinderSetting::priorityRule(), 200);
     }
 
     public function storeCategory(Request $request)
@@ -99,6 +118,7 @@ class LeadSettingController extends Controller implements HasMiddleware
         return [
             'defaults' => LeadMessageTemplates::defaults(),
             'built_in' => LeadMessageTemplates::BUILT_IN,
+            'presets' => LeadMessageTemplates::presets(),
             'placeholders' => LeadMessageTemplates::PLACEHOLDERS,
             'company' => LeadMessageTemplates::companyName(),
             'company_website' => LeadMessageTemplates::COMPANY_WEBSITE,
