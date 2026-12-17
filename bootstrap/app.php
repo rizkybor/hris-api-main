@@ -41,6 +41,13 @@ return Application::configure(basePath: dirname(__DIR__))
             ->timezone('Asia/Jakarta')
             ->onOneServer();
 
+        // Konten Sosial: scheduled Facebook/Instagram posts go out within a
+        // minute of their time (the queue worker does the actual posting).
+        $schedule->command('social:publish-due')
+            ->everyMinute()
+            ->withoutOverlapping()
+            ->onOneServer();
+
         $schedule->command('subscriptions:send-due-reminders')
             ->dailyAt('08:00')
             ->timezone('Asia/Jakarta')
