@@ -101,8 +101,11 @@ class SheetCalendarImporter
         return ['spreadsheet_id' => $spreadsheetId, 'rows' => $rows];
     }
 
-    /** @return array{created: int, skipped: int, media_errors: array<int, string>} */
-    public function import(string $url, ?int $userId): array
+    /**
+     * @param  array<int, string>|null  $keys  only these rows (preview keys); null imports every new row
+     * @return array{created: int, skipped: int, media_errors: array<int, string>}
+     */
+    public function import(string $url, ?int $userId, ?array $keys = null): array
     {
         $preview = $this->preview($url);
         $created = 0;
@@ -110,6 +113,9 @@ class SheetCalendarImporter
         $mediaErrors = [];
 
         foreach ($preview['rows'] as $row) {
+            if ($keys !== null && ! in_array($row['key'], $keys, true)) {
+                continue; // not picked in the preview
+            }
             if ($row['exists']) {
                 $skipped++;
 

@@ -32,7 +32,7 @@ class SocialImportController extends Controller implements HasMiddleware
         $rows = collect($preview['rows']);
 
         return ResponseHelper::jsonResponse(true, 'Sheet Preview Retrieved Successfully', [
-            'rows' => $rows->map(fn ($r) => collect($r)->except(['notes', 'caption', 'key'])->put('caption_excerpt', mb_substr((string) $r['caption'], 0, 140)))->values(),
+            'rows' => $rows->map(fn ($r) => collect($r)->except(['notes', 'caption'])->put('caption_excerpt', mb_substr((string) $r['caption'], 0, 140)))->values(),
             'summary' => [
                 'total' => $rows->count(),
                 'new' => $rows->where('exists', false)->count(),
@@ -45,10 +45,15 @@ class SocialImportController extends Controller implements HasMiddleware
 
     public function store(Request $request, SheetCalendarImporter $importer)
     {
-        $url = $request->validate(['url' => 'required|string|max:500'])['url'];
+        $data = $request->validate([
+            'url' => 'required|string|max:500',
+            // The rows picked in the preview (their keys); omitted = every new row.
+            'keys' => 'sometimes|array|min:1|max:1000',
+            'keys.*' => 'string|size:40',
+        ], ['keys.min' => 'Pilih minimal satu baris untuk diimport.']);
 
         try {
-            $result = $importer->import($url, $request->user()?->id);
+            $result = $importer->import($data['url'], $request->user()?->id, $data['keys'] ?? null);
         } catch (RuntimeException $e) {
             throw ValidationException::withMessages(['url' => $e->getMessage()]);
         }
