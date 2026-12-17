@@ -5,8 +5,10 @@ namespace App\Repositories;
 use App\Interfaces\ClientRepositoryInterface;
 use App\Interfaces\LeadRepositoryInterface;
 use App\Models\Lead;
+use App\Models\LeadFinderSetting;
 use App\Services\Leads\LeadMessageTemplates;
 use App\Support\WebsitePlatform;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 class LeadRepository implements LeadRepositoryInterface
@@ -55,8 +57,10 @@ class LeadRepository implements LeadRepositoryInterface
         if ($sortBy && in_array($sortBy, self::SORT_FIELDS, true)) {
             $query->orderBy($sortBy, $filters['sort_dir'] ?? 'desc');
         } else {
-            // Default = sales priority: no website first, then most reviewed.
-            $query->orderBy('has_website')->orderByDesc('review_count');
+            // Default = sales priority (Leads settings): leads matching the
+            // priority rule first, then most reviewed.
+            $this->orderByPriority($query, LeadFinderSetting::priorityRule());
+            $query->orderByDesc('review_count');
         }
 
         return $query->orderBy('id');
@@ -135,26 +139,30 @@ class LeadRepository implements LeadRepositoryInterface
 
         // Weekly trend of newly found leads, last 8 weeks (bucketed in PHP so
         // it works the same on MySQL and on the sqlite test database).
+        $rule = LeadFinderSetting::priorityRule();
+
         $weeks = collect(range(7, 0))->map(function ($i) {
             $start = now()->startOfWeek()->subWeeks($i);
 
-            return ['start' => $start, 'label' => $start->format('d M'), 'total' => 0, 'no_website' => 0];
+            return ['start' => $start, 'label' => $start->format('d M'), 'total' => 0, 'no_website' => 0, 'priority' => 0];
         });
         Lead::query()->where('first_seen_at', '>=', $weeks->first()['start'])
-            ->get(['first_seen_at', 'has_website'])
-            ->each(function ($lead) use (&$weeks) {
-                $weeks = $weeks->map(function ($w) use ($lead) {
+            ->get(['first_seen_at', 'has_website', 'phone', 'email'])
+            ->each(function ($lead) use (&$weeks, $rule) {
+                $weeks = $weeks->map(function ($w) use ($lead, $rule) {
                     if ($lead->first_seen_at->between($w['start'], $w['start']->copy()->endOfWeek())) {
                         $w['total']++;
                         $w['no_website'] += $lead->has_website ? 0 : 1;
+                        $w['priority'] += self::matchesPriority($lead, $rule) ? 1 : 0;
                     }
 
                     return $w;
                 });
             });
 
-        $priority = (clone $new)->where('has_website', false)->where('status', 'new')
-            ->orderByDesc('review_count')->limit(100)->get();
+        // New, not contacted yet, matching the priority rule; most reviewed first.
+        $priority = $this->wherePriority((clone $new), $rule)->where('status', 'new')
+            ->orderByDesc('review_count')->orderByDesc('first_seen_at')->limit(100)->get();
 
         return [
             'days' => $days,
@@ -163,6 +171,7 @@ class LeadRepository implements LeadRepositoryInterface
                 'no_website' => Lead::where('has_website', false)->count(),
                 'new' => (clone $new)->count(),
                 'new_no_website' => (clone $new)->where('has_website', false)->count(),
+                'new_priority' => $this->wherePriority((clone $new), $rule)->count(),
                 'now_has_website' => Lead::where('website_detected_at', '>=', $since)->count(),
                 'converted' => Lead::whereNotNull('client_id')->count(),
                 'with_email' => Lead::whereNotNull('email')->count(),
@@ -170,10 +179,48 @@ class LeadRepository implements LeadRepositoryInterface
             'by_status' => $countBy(Lead::query(), 'status'),
             'new_by_category' => $countBy($new, 'category'),
             'new_by_location' => $countBy($new, 'location'),
-            'weekly_trend' => $weeks->map(fn ($w) => ['label' => $w['label'], 'total' => $w['total'], 'no_website' => $w['no_website']])->values(),
+            'weekly_trend' => $weeks->map(fn ($w) => ['label' => $w['label'], 'total' => $w['total'], 'no_website' => $w['no_website'], 'priority' => $w['priority']])->values(),
+            'priority_rule' => $rule,
             'priority' => $priority,
             'now_has_website' => Lead::where('website_detected_at', '>=', $since)->orderByDesc('website_detected_at')->limit(100)->get(),
         ];
+    }
+
+    /** Only leads matching the priority rule (website any|without|with, contact any|phone|email). */
+    private function wherePriority(Builder $query, array $rule): Builder
+    {
+        if ($rule['website'] !== 'any') {
+            $query->where('has_website', $rule['website'] === 'with');
+        }
+        if ($rule['contact'] === 'phone') {
+            $query->whereNotNull('phone')->where('phone', '!=', '');
+        } elseif ($rule['contact'] === 'email') {
+            $query->whereNotNull('email')->where('email', '!=', '');
+        }
+
+        return $query;
+    }
+
+    /** Leads matching the priority rule sort first (the rest still follow). */
+    private function orderByPriority(Builder $query, array $rule): void
+    {
+        if ($rule['website'] !== 'any') {
+            $query->orderBy('has_website', $rule['website'] === 'with' ? 'desc' : 'asc');
+        }
+        if ($rule['contact'] !== 'any') {
+            $column = $rule['contact'] === 'email' ? 'email' : 'phone';
+            $query->orderByRaw("CASE WHEN {$column} IS NULL OR {$column} = '' THEN 1 ELSE 0 END");
+        }
+    }
+
+    private static function matchesPriority(Lead $lead, array $rule): bool
+    {
+        return ($rule['website'] === 'any' || $lead->has_website === ($rule['website'] === 'with'))
+            && match ($rule['contact']) {
+                'phone' => filled($lead->phone),
+                'email' => filled($lead->email),
+                default => true,
+            };
     }
 
     public function convertToClient(string $id, array $clientData)

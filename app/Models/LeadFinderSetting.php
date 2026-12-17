@@ -10,7 +10,13 @@ class LeadFinderSetting extends Model
         'apify_token', 'apify_username', 'max_places_per_search',
         'serper_api_key', 'serper_usage_count',
         'wa_template', 'email_subject', 'email_template', 'updated_by',
+        'priority_website', 'priority_contact',
     ];
+
+    /** Priority rule options: website any|without|with, contact any|phone|email. */
+    public const PRIORITY_WEBSITE = ['any', 'without', 'with'];
+
+    public const PRIORITY_CONTACT = ['any', 'phone', 'email'];
 
     protected $casts = [
         'apify_token' => 'encrypted',
@@ -20,6 +26,23 @@ class LeadFinderSetting extends Model
     ];
 
     protected $hidden = ['apify_token', 'serper_api_key'];
+
+    /**
+     * Which leads count as priority (Leads report, default list order).
+     *
+     * @return array{website: string, contact: string}
+     */
+    public static function priorityRule(): array
+    {
+        $setting = rescue(fn () => static::current(), null, false);
+        $website = $setting?->priority_website;
+        $contact = $setting?->priority_contact;
+
+        return [
+            'website' => in_array($website, self::PRIORITY_WEBSITE, true) ? $website : 'any',
+            'contact' => in_array($contact, self::PRIORITY_CONTACT, true) ? $contact : 'any',
+        ];
+    }
 
     /** The single settings row (created on first use). */
     public static function current(): self

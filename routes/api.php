@@ -496,6 +496,7 @@ Route::prefix('v1')
             Route::put('leads/settings/serper', [LeadSettingController::class, 'updateSerper']);
             Route::delete('leads/settings/serper', [LeadSettingController::class, 'clearSerper']);
             Route::put('leads/settings/message-templates', [LeadSettingController::class, 'updateMessageTemplates']);
+            Route::put('leads/settings/priority', [LeadSettingController::class, 'updatePriority']);
             Route::post('leads/settings/categories', [LeadSettingController::class, 'storeCategory']);
             Route::put('leads/settings/categories/{id}', [LeadSettingController::class, 'updateCategory']);
             Route::delete('leads/settings/categories/{id}', [LeadSettingController::class, 'destroyCategory']);
