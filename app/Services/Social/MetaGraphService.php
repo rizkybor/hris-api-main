@@ -103,6 +103,23 @@ class MetaGraphService
 
     // -------------------------------------------------------------- instagram
 
+    /**
+     * Newest posts of the Instagram business account (needs instagram_basic,
+     * which publishing already requires).
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function igRecentMedia(string $igUserId, string $token, int $limit = 12): array
+    {
+        $data = $this->check($this->http()->timeout(20)->get($this->url("{$igUserId}/media"), [
+            'fields' => 'id,caption,media_type,media_url,thumbnail_url,permalink,timestamp',
+            'limit' => $limit,
+            'access_token' => $token,
+        ]));
+
+        return $data['data'] ?? [];
+    }
+
     /** Creates a media container (image, video, carousel, Reels or Story). */
     public function igCreateContainer(string $igUserId, string $token, array $params): string
     {
