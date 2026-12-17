@@ -15,6 +15,7 @@ use App\Http\Controllers\CertificateSettingController;
 use App\Http\Controllers\CertificateTemplateController;
 use App\Http\Controllers\ClientAttachmentController;
 use App\Http\Controllers\ClientController;
+use App\Http\Controllers\CrmActivityController;
 use App\Http\Controllers\LeadController;
 use App\Http\Controllers\LeadSearchController;
 use App\Http\Controllers\LeadSettingController;
@@ -511,6 +512,14 @@ Route::prefix('v1')
             Route::delete('leads/{id}', [LeadController::class, 'destroy']);
 
             // Konten Sosial (Facebook Page + Instagram)
+            // CRM stage 1: contact history + follow-ups on leads and clients.
+            Route::get('crm/follow-ups', [CrmActivityController::class, 'followUps']);
+            Route::get('crm/activities', [CrmActivityController::class, 'index']);
+            Route::post('crm/activities', [CrmActivityController::class, 'store']);
+            Route::put('crm/activities/{id}', [CrmActivityController::class, 'update']);
+            Route::delete('crm/activities/{id}', [CrmActivityController::class, 'destroy']);
+            Route::post('crm/activities/{id}/follow-up-done', [CrmActivityController::class, 'completeFollowUp']);
+
             Route::get('social/settings', [SocialSettingController::class, 'show']);
             Route::post('social/settings/connect', [SocialSettingController::class, 'connect'])->middleware('throttle:10,1');
             Route::post('social/settings/test', [SocialSettingController::class, 'test'])->middleware('throttle:20,1');

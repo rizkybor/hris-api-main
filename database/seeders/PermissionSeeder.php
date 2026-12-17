@@ -516,6 +516,7 @@ class PermissionSeeder extends Seeder
             'upcoming-tasks',
             'subscriptions',
             'maintenance',
+            'follow-ups',
         ],
 
         // Analytics monitoring page (embedded PostHog / GA4 / Search
