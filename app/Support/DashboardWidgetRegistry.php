@@ -56,6 +56,8 @@ class DashboardWidgetRegistry
         // maintenance quota use per contract + hours used over 6 months.
         ['key' => 'subscriptions', 'permission' => 'widget-subscriptions', 'size' => 'medium'],
         ['key' => 'maintenance', 'permission' => 'widget-maintenance', 'size' => 'medium'],
+        // CRM: overdue / today's follow-ups on leads and clients.
+        ['key' => 'follow_ups', 'permission' => 'widget-follow-ups', 'size' => 'medium'],
     ];
 
     public const SIZES = ['small', 'medium', 'large'];

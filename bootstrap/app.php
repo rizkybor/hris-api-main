@@ -48,6 +48,12 @@ return Application::configure(basePath: dirname(__DIR__))
             ->withoutOverlapping()
             ->onOneServer();
 
+        // CRM: bell reminder once a lead/client follow-up comes due.
+        $schedule->command('crm:send-follow-up-reminders')
+            ->everyFiveMinutes()
+            ->withoutOverlapping()
+            ->onOneServer();
+
         $schedule->command('subscriptions:send-due-reminders')
             ->dailyAt('08:00')
             ->timezone('Asia/Jakarta')
