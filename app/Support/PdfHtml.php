@@ -11,14 +11,15 @@ use DOMXPath;
  * column widths in a <colgroup> (px), which dompdf ignores, so each
  * table's column widths are turned into percentages on its cells. The
  * editor's table spans the full width, so the proportions carry over to
- * the page as-is.
+ * the page as-is. Tables marked data-borders="none" in the editor keep
+ * their layout but print without lines.
  */
 class PdfHtml
 {
     public static function tables(?string $html): string
     {
         $html = (string) $html;
-        if (stripos($html, '<col') === false) {
+        if (stripos($html, '<col') === false && stripos($html, 'data-borders') === false) {
             return $html;
         }
 
@@ -36,6 +37,9 @@ class PdfHtml
         $xpath = new DOMXPath($doc);
         foreach (iterator_to_array($xpath->query('.//table', $root)) as $table) {
             self::applyColumnWidths($table, $xpath);
+            if ($table->getAttribute('data-borders') === 'none') {
+                self::removeBorders($table, $xpath);
+            }
         }
 
         $out = '';
@@ -98,6 +102,33 @@ class PdfHtml
                 $cell->setAttribute('style', self::setStyle($cell->getAttribute('style'), [
                     'width' => round(array_sum($slice), 3).'%',
                 ]));
+            }
+        }
+    }
+
+    /**
+     * A borderless table is a layout aid (e.g. "Nama : ..." rows): no
+     * lines, no default header shading (a colour the author picked stays),
+     * tighter rows, and the first column flush with the paragraphs.
+     */
+    private static function removeBorders(DOMElement $table, DOMXPath $xpath): void
+    {
+        foreach ($xpath->query('./tr|./thead/tr|./tbody/tr|./tfoot/tr', $table) as $row) {
+            $first = true;
+            foreach ($row->childNodes as $cell) {
+                if (! $cell instanceof DOMElement || ! in_array(strtolower($cell->tagName), ['td', 'th'], true)) {
+                    continue;
+                }
+                $style = $cell->getAttribute('style');
+                $set = ['border' => 'none', 'padding-top' => '0.6mm', 'padding-bottom' => '0.6mm'];
+                if ($first) {
+                    $set['padding-left'] = '0';
+                }
+                if (! preg_match('/(?:^|;)\s*background-color\s*:/i', $style)) {
+                    $set['background-color'] = 'transparent';
+                }
+                $cell->setAttribute('style', self::setStyle($style, $set));
+                $first = false;
             }
         }
     }

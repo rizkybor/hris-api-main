@@ -29,6 +29,8 @@ class HtmlSanitizer
         // data-flowchart-id: an image inserted from the Flowchart module,
         // swapped for the flowchart's latest snapshot when a PDF is made.
         'img' => ['src', 'alt', 'width', 'height', 'data-flowchart-id'],
+        // data-borders="none": a table shown without lines (layout only).
+        'table' => ['data-borders'],
         'td' => ['colspan', 'rowspan'],
         'th' => ['colspan', 'rowspan'],
         // Column widths dragged in the editor live on <col>.
@@ -39,6 +41,8 @@ class HtmlSanitizer
     private const STYLE_PROPERTIES = [
         'color', 'background-color', 'text-align', 'font-weight', 'font-style', 'text-decoration',
         'margin-left', 'padding-left', 'text-indent', 'width', 'height', 'max-width', 'vertical-align', 'table-layout',
+        // Line / paragraph spacing chosen in the editor's Spasi menu.
+        'line-height', 'margin-bottom',
     ];
 
     public static function clean(?string $html): string
@@ -125,6 +129,8 @@ class HtmlSanitizer
                 $style = self::cleanStyle($value);
                 $style === '' ? $el->removeAttribute($attr->name) : $el->setAttribute('style', $style);
             } elseif ($name === 'href' && ! preg_match('#^(https?:|mailto:|tel:|\#)#i', $value)) {
+                $el->removeAttribute($attr->name);
+            } elseif ($name === 'data-borders' && $value !== 'none') {
                 $el->removeAttribute($attr->name);
             } elseif ($name === 'data-flowchart-id' && ! ctype_digit($value)) {
                 $el->removeAttribute($attr->name);
