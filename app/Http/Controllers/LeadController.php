@@ -146,7 +146,7 @@ class LeadController extends Controller implements HasMiddleware
             'ids.*' => 'integer',
             'data' => 'required|array|min:1',
         ]);
-        $data = validator($validated['data'], collect($this->editableRules())->except(['email', 'name', 'phone'])->all())->validate();
+        $data = validator($validated['data'], collect($this->editableRules())->except(['email', 'name', 'phone', 'qualification', 'qualification.*'])->all())->validate();
 
         try {
             $count = $this->leadRepository->bulkUpdate($validated['ids'], $data);
@@ -327,6 +327,8 @@ class LeadController extends Controller implements HasMiddleware
         return [
             'status' => ['sometimes', 'required', Rule::in(Lead::STATUSES)],
             'notes' => ['sometimes', 'nullable', 'string', 'max:5000'],
+            'qualification' => ['sometimes', 'nullable', 'array:'.implode(',', Lead::QUALIFICATION)],
+            'qualification.*' => ['boolean'],
             'name' => ['sometimes', 'required', 'string', 'max:255'],
             'phone' => ['sometimes', 'nullable', 'string', 'max:50'],
             'email' => ['sometimes', 'nullable', 'email', 'max:255'],

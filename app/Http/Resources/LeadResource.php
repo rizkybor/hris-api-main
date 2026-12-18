@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Models\Lead;
 use App\Support\WebsitePlatform;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -32,6 +33,9 @@ class LeadResource extends JsonResource
             'maps_url' => $this->maps_url,
             'status' => $this->status,
             'status_changed_at' => $this->status_changed_at,
+            'qualification' => (object) array_map('boolval', array_intersect_key($this->qualification ?? [], array_flip(Lead::QUALIFICATION))),
+            'qualification_score' => $this->qualificationScore(),
+            'stage_dates' => collect(Lead::FUNNEL)->map(fn ($column) => $this->{$column})->all(),
             'notes' => $this->notes,
             'client_id' => $this->client_id,
             'client' => $this->whenLoaded('client', fn () => $this->client ? ['id' => $this->client->id, 'name' => $this->client->name] : null),
