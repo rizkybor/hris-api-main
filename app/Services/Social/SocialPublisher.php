@@ -52,8 +52,13 @@ class SocialPublisher
                         $this->saveIgState($post, $state, $i, $s);
                     }
                     foreach ($s['children'] as $k => $childId) {
-                        if (($unit['children'][$k]['media_type'] ?? null) === 'VIDEO' && $this->meta->igContainerStatus($childId, $token) !== 'FINISHED') {
-                            return self::WAITING;
+                        if (($unit['children'][$k]['media_type'] ?? null) === 'VIDEO') {
+                            $child = $this->meta->igContainer($childId, $token);
+                            if ($child['code'] !== 'FINISHED') {
+                                $this->saveIgWait($post, $child['status']);
+
+                                return self::WAITING;
+                            }
                         }
                     }
                     $unit['params']['children'] = implode(',', $s['children']);
@@ -64,8 +69,10 @@ class SocialPublisher
                     $this->saveIgState($post, $state, $i, $s);
                 }
 
-                $status = $this->meta->igContainerStatus($s['container'], $token);
-                if ($status === 'IN_PROGRESS') {
+                $container = $this->meta->igContainer($s['container'], $token);
+                if ($container['code'] === 'IN_PROGRESS') {
+                    $this->saveIgWait($post, $container['status']);
+
                     return self::WAITING;
                 }
 
@@ -130,6 +137,14 @@ class SocialPublisher
                 : ['image_url' => $m->url(), 'is_carousel_item' => 'true'])->all(),
             'params' => ['media_type' => 'CAROUSEL', 'caption' => $caption],
         ]];
+    }
+
+    /** Meta's latest "still processing" text, shown while waiting and in the timeout error. */
+    private function saveIgWait(SocialPost $post, ?string $status): void
+    {
+        $progress = $post->progress ?? [];
+        $progress['ig']['status'] = $status;
+        $post->forceFill(['progress' => $progress])->save();
     }
 
     private function saveIgState(SocialPost $post, array &$state, int $i, array $s): void

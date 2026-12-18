@@ -43,6 +43,11 @@ class PublishSocialPostJob implements ShouldQueue
 
         $setting = SocialSetting::current();
         $progress = $post->progress ?? [];
+        if (! isset($progress['started_at'])) {
+            // For the progress bar's elapsed time (scheduled posts arrive here without it).
+            $progress['started_at'] = now()->toIso8601String();
+            $post->forceFill(['progress' => $progress])->save();
+        }
         $errors = $progress['errors'] ?? [];
         $targets = array_values(array_diff($post->pendingTargets(), array_keys($errors)));
 
@@ -89,7 +94,12 @@ class PublishSocialPostJob implements ShouldQueue
 
                 return;
             }
-            $errors += array_fill_keys(array_diff($post->pendingTargets(), array_keys($errors)), 'Instagram terlalu lama memproses video. Coba kirim ulang.');
+            $metaStatus = $progress['ig']['status'] ?? null;
+            Log::warning('Instagram video still processing after max rounds', ['post' => $post->id, 'meta_status' => $metaStatus]);
+            $errors += array_fill_keys(
+                array_diff($post->pendingTargets(), array_keys($errors)),
+                'Instagram terlalu lama memproses video'.($metaStatus ? " (status Meta: {$metaStatus})" : '').'. Coba kirim ulang.'
+            );
         }
 
         $this->finish($post, $errors);
@@ -108,7 +118,10 @@ class PublishSocialPostJob implements ShouldQueue
     {
         $sent = count($post->targets()) - count($post->pendingTargets());
         $progress = $post->progress ?? [];
-        unset($progress['errors'], $progress['rounds']);
+        unset($progress['errors'], $progress['rounds'], $progress['started_at']);
+        if (isset($progress['ig'])) {
+            unset($progress['ig']['status']);
+        }
 
         $post->forceFill([
             'status' => match (true) {
