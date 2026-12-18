@@ -6,6 +6,7 @@ use App\Helpers\ResponseHelper;
 use App\Models\SocialSetting;
 use App\Services\Social\InstagramFeed;
 use App\Services\Social\MetaGraphService;
+use App\Support\QueueMode;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Routing\Controllers\Middleware;
@@ -179,6 +180,7 @@ class SocialSettingController extends Controller implements HasMiddleware
 
         return [
             'connected' => $setting->isConnected(),
+            'queue_sync' => QueueMode::isSync(),
             'meta_app_id' => $setting->appId(),
             'app_secret_configured' => filled($secret),
             'app_source' => $setting->meta_app_id ? 'backoffice' : (config('services.meta.app_id') ? 'env' : null),
