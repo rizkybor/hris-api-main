@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Jobs\PublishSocialPostJob;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -75,6 +76,41 @@ class SocialPost extends Model
     public function pendingTargets(): array
     {
         return array_values(array_filter($this->targets(), fn ($t) => $t === 'facebook' ? ! $this->fb_post_id : ! $this->ig_media_id));
+    }
+
+    /**
+     * While publishing: where each target stands, for the progress bar.
+     * state: done | failed | preparing (copying media from Drive) |
+     * processing (Instagram is processing the video) | sending.
+     */
+    public function publishProgress(): ?array
+    {
+        if ($this->status !== 'publishing') {
+            return null;
+        }
+
+        $progress = $this->progress ?? [];
+        $errors = $progress['errors'] ?? [];
+        $preparing = $this->relationLoaded('media') && $this->media->contains(fn ($m) => ! $m->isLocal());
+        $igProcessing = collect($progress['ig']['units'] ?? [])->contains(fn ($u) => ! $u['media'] && ($u['container'] || $u['children']));
+
+        return [
+            'started_at' => $progress['started_at'] ?? null,
+            'rounds' => (int) ($progress['rounds'] ?? 0),
+            'max_rounds' => PublishSocialPostJob::MAX_ROUNDS,
+            'poll_seconds' => PublishSocialPostJob::POLL_SECONDS,
+            'meta_status' => $progress['ig']['status'] ?? null,
+            'steps' => array_map(fn ($target) => [
+                'target' => $target,
+                'state' => match (true) {
+                    ! in_array($target, $this->pendingTargets(), true) => 'done',
+                    isset($errors[$target]) => 'failed',
+                    $preparing => 'preparing',
+                    $target === 'instagram' && $igProcessing => 'processing',
+                    default => 'sending',
+                },
+            ], $this->targets()),
+        ];
     }
 
     public function hasSentSomething(): bool

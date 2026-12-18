@@ -28,6 +28,7 @@ class SocialPostResource extends JsonResource
             'ig_media_id' => $this->ig_media_id,
             'ig_permalink' => $this->ig_permalink,
             'errors' => $this->errors,
+            'publish_progress' => $this->publishProgress(),
             'source' => $this->source,
             'editable' => $this->isEditable(),
             'media' => $this->whenLoaded('media', fn () => $this->media->map(fn ($m) => [

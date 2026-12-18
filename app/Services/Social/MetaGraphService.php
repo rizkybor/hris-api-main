@@ -134,6 +134,18 @@ class MetaGraphService
     /** IN_PROGRESS | FINISHED | ERROR | EXPIRED | PUBLISHED */
     public function igContainerStatus(string $containerId, string $token): string
     {
+        return $this->igContainer($containerId, $token)['code'];
+    }
+
+    /**
+     * The container's status code plus Meta's own status text (e.g. "In
+     * Progress: Media is still being processed."), kept so a stuck video
+     * can be explained.
+     *
+     * @return array{code: string, status: ?string}
+     */
+    public function igContainer(string $containerId, string $token): array
+    {
         $data = $this->check($this->http()->get($this->url($containerId), [
             'fields' => 'status_code,status',
             'access_token' => $token,
@@ -146,7 +158,7 @@ class MetaGraphService
                 : 'Instagram gagal memproses media'.(! empty($data['status']) ? ' ('.$data['status'].')' : '').'. Cek format: gambar JPG, video MP4/MOV (H.264, AAC).');
         }
 
-        return $code;
+        return ['code' => $code, 'status' => $data['status'] ?? null];
     }
 
     public function igPublish(string $igUserId, string $token, string $containerId): string
