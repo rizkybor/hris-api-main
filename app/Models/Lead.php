@@ -11,8 +11,23 @@ class Lead extends Model
 {
     use LogsActivity, SoftDeletes;
 
-    /** Follow-up pipeline, in order. */
-    public const STATUSES = ['new', 'contacted', 'interested', 'not_interested', 'deal'];
+    /** Follow-up pipeline, in order; "not_interested" is the way out at any stage. */
+    public const STATUSES = ['new', 'contacted', 'interested', 'qualified', 'proposal', 'deal', 'not_interested'];
+
+    /**
+     * Funnel stages and the column holding the date a lead first reached
+     * each one. Reaching a stage also stamps the ones before it.
+     */
+    public const FUNNEL = [
+        'contacted' => 'contacted_at',
+        'interested' => 'interested_at',
+        'qualified' => 'qualified_at',
+        'proposal' => 'proposal_at',
+        'deal' => 'won_at',
+    ];
+
+    /** What makes a lead "Berkualitas" (checklist, a guide rather than a gate). */
+    public const QUALIFICATION = ['need', 'decision_maker', 'budget', 'timeline'];
 
     public function getActivitylogOptions(): LogOptions
     {
@@ -23,7 +38,7 @@ class Lead extends Model
 
     protected $fillable = [
         'place_id', 'name', 'category', 'location', 'address', 'phone', 'email', 'email_source', 'email_checked_at', 'website', 'has_website',
-        'rating', 'review_count', 'business_status', 'maps_url', 'status', 'notes', 'client_id',
+        'rating', 'review_count', 'business_status', 'maps_url', 'status', 'notes', 'qualification', 'client_id',
         'first_seen_at', 'last_seen_at', 'website_detected_at',
     ];
 
@@ -36,6 +51,12 @@ class Lead extends Model
         'website_detected_at' => 'datetime',
         'email_checked_at' => 'datetime',
         'status_changed_at' => 'datetime',
+        'qualification' => 'array',
+        'contacted_at' => 'datetime',
+        'interested_at' => 'datetime',
+        'qualified_at' => 'datetime',
+        'proposal_at' => 'datetime',
+        'won_at' => 'datetime',
     ];
 
     protected static function booted(): void
@@ -44,8 +65,29 @@ class Lead extends Model
         static::saving(function (Lead $lead) {
             if ($lead->exists ? $lead->isDirty('status') : ($lead->status && $lead->status !== 'new')) {
                 $lead->status_changed_at = now();
+                $lead->stampFunnel();
             }
         });
+    }
+
+    /** Dates the stage reached now and any earlier ones not reached before. */
+    public function stampFunnel(): void
+    {
+        $reached = $this->status === 'not_interested' ? 'contacted' : $this->status;
+        $stages = array_keys(self::FUNNEL);
+        $upTo = array_search($reached, $stages, true);
+        if ($upTo === false) {
+            return;
+        }
+        foreach (array_slice(self::FUNNEL, 0, $upTo + 1) as $column) {
+            $this->{$column} ??= now();
+        }
+    }
+
+    /** Ticked checklist items, e.g. 3 of 4. */
+    public function qualificationScore(): int
+    {
+        return count(array_filter(array_intersect_key($this->qualification ?? [], array_flip(self::QUALIFICATION))));
     }
 
     public function client()
