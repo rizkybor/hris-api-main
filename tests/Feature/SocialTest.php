@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\Social\MetaGraphService;
 use App\Services\Social\SocialMediaStore;
 use App\Services\Social\SocialPublisher;
+use App\Support\QueueMode;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Http\UploadedFile;
@@ -185,6 +186,7 @@ it('publishes an instagram carousel from drive and a facebook album', function (
 });
 
 it('waits for instagram to process a reel and publishes with the cover', function () {
+    config(['queue.default' => 'database']); // a real background worker (the sync guard is tested separately)
     Queue::fake();
     connectSocial();
     fakeDriveFolder([
@@ -220,6 +222,7 @@ it('waits for instagram to process a reel and publishes with the cover', functio
 });
 
 it('reports publishing progress and explains an instagram video that never finishes', function () {
+    config(['queue.default' => 'database']); // a real background worker (the sync guard is tested separately)
     Queue::fake();
     connectSocial();
     fakeDriveFolder([
@@ -257,6 +260,7 @@ it('reports publishing progress and explains an instagram video that never finis
 });
 
 it('pauses on meta\'s hourly call limit and carries on with the same container', function () {
+    config(['queue.default' => 'database']); // a real background worker (the sync guard is tested separately)
     Queue::fake();
     connectSocial();
     fakeDriveFolder([
@@ -289,6 +293,7 @@ it('pauses on meta\'s hourly call limit and carries on with the same container',
 });
 
 it('gives up after repeated call-limit pauses with a message about the hourly limit', function () {
+    config(['queue.default' => 'database']); // a real background worker (the sync guard is tested separately)
     Queue::fake();
     connectSocial();
     fakeDriveFolder([
@@ -315,6 +320,34 @@ it('polls instagram less often the longer a video takes', function () {
     expect($schedule[0])->toBe(15)->and($schedule[10])->toBe(30)->and(end($schedule))->toBe(60)
         ->and(array_sum($schedule))->toBeGreaterThan(25 * 60)->toBeLessThan(35 * 60)
         ->and(PublishSocialPostJob::MAX_ROUNDS * 3600 / array_sum($schedule))->toBeLessThan(120); // well under Meta's ~200 calls/hour
+});
+
+it('refuses instagram video while the queue runs sync, and the job never polls meta in a loop', function () {
+    connectSocial();
+    fakeDriveFolder([
+        ['id' => 'VID', 'name' => 'reel.mp4', 'mimeType' => 'video/mp4', 'size' => '2048', 'videoMediaMetadata' => ['width' => 1080, 'height' => 1920, 'durationMillis' => 36500]],
+    ]);
+    Http::fake([
+        '*/v27.0/1784/media' => Http::response(['id' => 'RC']),
+        '*/v27.0/RC*' => Http::response(['status_code' => 'IN_PROGRESS', 'status' => 'In Progress']),
+    ]);
+    expect(config('queue.default'))->toBe('sync');
+    $this->getJson('/api/v1/social/settings')->assertJsonPath('data.queue_sync', true);
+
+    $reel = ['format' => 'reels', 'caption' => 'Reel', 'targets' => ['instagram'], 'drive_folder_url' => DRIVE_FOLDER, 'media' => [['kind' => 'drive', 'drive_file_id' => 'VID']]];
+    $this->postJson('/api/v1/social/posts', $reel + ['action' => 'publish'])
+        ->assertStatus(422)->assertJsonPath('message', QueueMode::SYNC_MESSAGE);
+    expect(SocialPost::count())->toBe(0);
+
+    // A post that reached the queue anyway (e.g. queued before the switch) stops after one check.
+    $id = $this->postJson('/api/v1/social/posts', $reel + ['action' => 'draft'])->assertCreated()->json('data.id');
+    $this->postJson("/api/v1/social/posts/{$id}/publish")->assertStatus(422);
+    SocialPost::find($id)->forceFill(['status' => 'publishing'])->save();
+    runPublishJob($id);
+
+    $post = SocialPost::find($id);
+    expect($post->status)->toBe('failed')->and($post->errors['instagram'])->toBe(QueueMode::SYNC_MESSAGE);
+    expect(Http::recorded(fn (HttpRequest $r) => str_contains($r->url(), '/v27.0/RC'))->count())->toBe(1);
 });
 
 it('uses an image in a reels post as the cover, else the video second', function () {
@@ -396,6 +429,7 @@ it('publishes a facebook reel through the hosted upload', function () {
 // --------------------------------------------------------------- validation
 
 it('validates format rules', function () {
+    config(['queue.default' => 'database']); // a real background worker (the sync guard is tested separately)
     connectSocial();
     $img = fn ($w = 1080, $h = 1080) => ['kind' => 'upload', 'file' => UploadedFile::fake()->image('i.jpg', $w, $h)];
     $vid = fn ($sec) => ['kind' => 'upload', 'file' => UploadedFile::fake()->create('v.mp4', 100, 'video/mp4'), 'duration_ms' => $sec * 1000];

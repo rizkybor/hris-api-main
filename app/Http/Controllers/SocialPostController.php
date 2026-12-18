@@ -12,6 +12,7 @@ use App\Models\SocialPostMedia;
 use App\Models\SocialSetting;
 use App\Services\Social\GoogleDriveService;
 use App\Services\Social\SocialMediaStore;
+use App\Support\QueueMode;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Routing\Controllers\HasMiddleware;
@@ -140,6 +141,9 @@ class SocialPostController extends Controller implements HasMiddleware
         if (! $post->hasSentSomething()) {
             $this->validateContent($post->format, $post->targets(), $post->caption, $post->link, $post->items()->all(), $post->cover());
         }
+        if (QueueMode::isSync() && $post->needsBackgroundQueue()) {
+            return ResponseHelper::jsonResponse(false, QueueMode::SYNC_MESSAGE, null, 422);
+        }
 
         $this->queuePublish($post);
 
@@ -255,6 +259,9 @@ class SocialPostController extends Controller implements HasMiddleware
 
         if ($action !== 'draft') {
             $this->validateContent($data['format'], $targets, $caption, $data['link'] ?? null, $items, $cover);
+            if (QueueMode::isSync() && in_array('instagram', $targets, true) && collect($items)->contains('type', 'video')) {
+                return ResponseHelper::jsonResponse(false, QueueMode::SYNC_MESSAGE, null, 422);
+            }
         } else {
             $this->validateBasics($data['format'], $items, $cover);
         }
