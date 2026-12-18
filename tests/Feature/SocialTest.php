@@ -219,6 +219,43 @@ it('waits for instagram to process a reel and publishes with the cover', functio
     expect(Http::recorded(fn (HttpRequest $r) => str_ends_with($r->url(), '/1784/media'))->count())->toBe(1); // container not recreated
 });
 
+it('reports publishing progress and explains an instagram video that never finishes', function () {
+    Queue::fake();
+    connectSocial();
+    fakeDriveFolder([
+        ['id' => 'VID', 'name' => 'reel.mp4', 'mimeType' => 'video/mp4', 'size' => '2048', 'videoMediaMetadata' => ['width' => 1080, 'height' => 1920, 'durationMillis' => 36500]],
+    ]);
+    Http::fake([
+        '*/v27.0/1784/media' => Http::response(['id' => 'RC']),
+        '*/v27.0/RC*' => Http::response(['status_code' => 'IN_PROGRESS', 'status' => 'In Progress: Media is still being processed.']),
+    ]);
+
+    $this->postJson('/api/v1/social/posts', [
+        'format' => 'reels', 'caption' => 'Reel', 'targets' => ['instagram'], 'drive_folder_url' => DRIVE_FOLDER,
+        'media' => [['kind' => 'drive', 'drive_file_id' => 'VID']], 'action' => 'publish',
+    ])->assertCreated();
+    $post = SocialPost::first();
+
+    $progress = $this->getJson("/api/v1/social/posts/{$post->id}")->json('data.publish_progress');
+    expect($progress['steps'])->toBe([['target' => 'instagram', 'state' => 'preparing']])
+        ->and($progress['started_at'])->not->toBeNull();
+
+    runPublishJob($post->id);
+    $progress = $this->getJson("/api/v1/social/posts/{$post->id}")->json('data.publish_progress');
+    expect($progress['steps'])->toBe([['target' => 'instagram', 'state' => 'processing']])
+        ->and($progress['rounds'])->toBe(1)
+        ->and($progress['meta_status'])->toBe('In Progress: Media is still being processed.');
+
+    // Last allowed round: gives up with Meta's own words in the error.
+    $post->refresh()->forceFill(['progress' => ['rounds' => PublishSocialPostJob::MAX_ROUNDS] + $post->progress])->save();
+    runPublishJob($post->id);
+    $post->refresh();
+    expect($post->status)->toBe('failed')
+        ->and($post->errors['instagram'])->toBe('Instagram terlalu lama memproses video (status Meta: In Progress: Media is still being processed.). Coba kirim ulang.')
+        ->and($this->getJson("/api/v1/social/posts/{$post->id}")->json('data.publish_progress'))->toBeNull()
+        ->and($post->progress)->not->toHaveKey('started_at');
+});
+
 it('uses an image in a reels post as the cover, else the video second', function () {
     connectSocial();
     fakeDriveFolder([
