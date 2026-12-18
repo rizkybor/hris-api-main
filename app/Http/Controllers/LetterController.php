@@ -106,7 +106,12 @@ class LetterController extends Controller implements HasMiddleware
         $validated = $request->validated();
 
         try {
-            $letter = Letter::findOrFail($id);
+            $letter = Letter::with(['letterCode', 'divisionCode'])->findOrFail($id);
+
+            if (isset($validated['date'])) {
+                $validated = [...$validated, ...$this->renumberForDate($letter, Carbon::parse($validated['date']))];
+            }
+
             $letter->update($validated);
 
             return ResponseHelper::jsonResponse(true, 'Letter Updated Successfully', $letter->load(['letterCode', 'divisionCode']), 200);
@@ -115,6 +120,31 @@ class LetterController extends Controller implements HasMiddleware
         } catch (\Throwable $e) {
             return ResponseHelper::jsonResponse(false, 'Internal Server Error: '.$e->getMessage(), null, 500);
         }
+    }
+
+    /**
+     * The roman month and year in the letter number follow the letter date.
+     * Within the same year the sequence is kept and only the month changes;
+     * moving to another year takes the next sequence of that year (the old
+     * one stays used, like a cancelled number).
+     */
+    private function renumberForDate(Letter $letter, Carbon $date): array
+    {
+        $local = $this->numberService->local($date);
+        $code = $letter->letterCode?->code;
+        $division = $letter->divisionCode?->code;
+
+        if (! $code || ! $division || ! $letter->sequence) {
+            return [];
+        }
+
+        if ((int) $local->year === (int) $letter->year) {
+            return ['letter_number' => $this->numberService->formatLetterNumber($letter->sequence, $letter->type, $code, $division, $date)];
+        }
+
+        $generated = $this->numberService->generateLetterNumber($code, $letter->type, $division, $date);
+
+        return ['letter_number' => $generated['number'], 'sequence' => $generated['sequence'], 'year' => $generated['year']];
     }
 
     /**

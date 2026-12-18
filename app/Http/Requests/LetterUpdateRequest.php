@@ -12,14 +12,16 @@ class LetterUpdateRequest extends FormRequest
     }
 
     /**
-     * Note: letter_code, division_code, type and date are intentionally not editable
-     * here because they are baked into the already-issued letter_number. Changing them
-     * would desynchronize the printed number from the stored data. Cancel and reissue
-     * a new letter instead.
+     * Note: letter_code, division_code and type are intentionally not editable here
+     * because they are baked into the already-issued letter_number; cancel and reissue
+     * a new letter instead. The date is editable: LetterController::update keeps the
+     * number in step (same year → same sequence, new roman month; other year → a new
+     * sequence in that year).
      */
     public function rules(): array
     {
         return [
+            'date' => ['sometimes', 'required', 'date'],
             'subject' => ['sometimes', 'required', 'string', 'max:255'],
             'recipient' => ['nullable', 'string', 'max:255'],
             'body' => ['sometimes', 'required', 'string'],
