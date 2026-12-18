@@ -128,17 +128,27 @@ class DocumentNumberService
         $year = (int) $date->year;
         $seq = $this->nextSequence('letter', strtoupper($letterCode), $year);
 
-        $number = sprintf(
+        return ['number' => $this->formatLetterNumber($seq, $type, $letterCode, $divisionCode, $date), 'sequence' => $seq, 'year' => $year];
+    }
+
+    /**
+     * Builds the letter number for an already-allocated sequence, e.g. when
+     * an issued letter's date moves within the same year: the sequence stays,
+     * only the roman month follows the new date.
+     */
+    public function formatLetterNumber(int $seq, string $type, string $letterCode, string $divisionCode, Carbon $date): string
+    {
+        $date = $this->local($date);
+
+        return sprintf(
             '%03d/%s/%s-JCD/%s/%s/%d',
             $seq,
             $type,
             strtoupper($letterCode),
             strtoupper($divisionCode),
             $this->romanMonth($date->month),
-            $year
+            (int) $date->year
         );
-
-        return ['number' => $number, 'sequence' => $seq, 'year' => $year];
     }
 
     /**
