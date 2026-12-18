@@ -504,7 +504,7 @@ class SocialPostController extends Controller implements HasMiddleware
         if (isset($progress['ig']['units'])) {
             $progress['ig']['units'] = array_map(fn ($u) => $u['media'] ? $u : ['container' => null, 'children' => null, 'media' => null], $progress['ig']['units']);
         }
-        unset($progress['errors'], $progress['rounds'], $progress['ig']['status']);
+        unset($progress['errors'], $progress['rounds'], $progress['rate_waits'], $progress['retry_at'], $progress['ig']['status']);
         $progress['started_at'] = now()->toIso8601String();
 
         $post->forceFill(['status' => 'publishing', 'errors' => null, 'progress' => $progress ?: null])->save();

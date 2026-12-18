@@ -78,6 +78,8 @@ class SocialPublisher
 
                 $s['media'] = $this->meta->igPublish($ig, $token, $s['container']);
                 $this->saveIgState($post, $state, $i, $s);
+            } catch (MetaRateLimitedException $e) {
+                throw $e; // temporary: keep the containers, the job tries again later
             } catch (RuntimeException $e) {
                 // Start this unit from scratch on the next attempt (containers expire).
                 $this->saveIgState($post, $state, $i, ['container' => null, 'children' => null, 'media' => null]);
