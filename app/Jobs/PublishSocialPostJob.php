@@ -7,6 +7,7 @@ use App\Models\SocialSetting;
 use App\Services\Social\MetaRateLimitedException;
 use App\Services\Social\SocialMediaStore;
 use App\Services\Social\SocialPublisher;
+use App\Support\QueueMode;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Log;
@@ -100,6 +101,14 @@ class PublishSocialPostJob implements ShouldQueue
 
         $post->refresh();
         $progress = $post->progress ?? [];
+
+        if (($limited || $waiting) && QueueMode::isSync()) {
+            // A "delayed" re-queue would run right away, polling Meta back-to-back.
+            Log::warning('Social publish needs a background queue, QUEUE_CONNECTION is sync', ['post' => $post->id]);
+            $this->finish($post, $errors + array_fill_keys(array_diff($post->pendingTargets(), array_keys($errors)), QueueMode::SYNC_MESSAGE));
+
+            return;
+        }
 
         if ($limited) {
             $progress['rate_waits'] = ($progress['rate_waits'] ?? 0) + 1;

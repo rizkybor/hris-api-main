@@ -113,6 +113,12 @@ class SocialPost extends Model
         ];
     }
 
+    /** Instagram video still to send: Meta processes it for minutes, polled from the queue. */
+    public function needsBackgroundQueue(): bool
+    {
+        return in_array('instagram', $this->pendingTargets(), true) && $this->items()->contains('type', 'video');
+    }
+
     public function hasSentSomething(): bool
     {
         return filled($this->fb_post_id) || filled($this->ig_media_id);
