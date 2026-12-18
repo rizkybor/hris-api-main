@@ -97,3 +97,43 @@ test('new pipeline statuses are accepted and bulk edit cannot touch the checklis
     $this->postJson('/api/v1/leads/bulk-update', ['ids' => [$lead->id], 'data' => ['status' => 'deal', 'qualification' => ['need' => true]]])->assertOk();
     expect($lead->refresh()->status)->toBe('deal')->and($lead->qualification)->toBeNull()->and($lead->won_at)->not->toBeNull();
 });
+
+test('follow-up priority: cold proposals and qualified first, then interested, then new from top categories', function () {
+    Carbon::setTestNow('2026-12-18 09:00');
+    $at = function (string $status, int $daysAgo, array $attrs = []) {
+        Carbon::setTestNow(now()->subDays($daysAgo));
+        $lead = qualityLead($attrs);
+        if ($status !== 'new') {
+            $lead->update(['status' => $status]);
+        }
+        Carbon::setTestNow('2026-12-18 09:00');
+
+        return $lead;
+    };
+
+    $qualifiedCold = $at('qualified', 10, ['name' => 'Q cold']);
+    $proposalCold = $at('proposal', 8, ['name' => 'P cold']);
+    $at('proposal', 2, ['name' => 'P warm']); // contacted recently: not yet
+    $talked = $at('qualified', 20, ['name' => 'Q talked']);
+    $talked->activities()->create(['type' => 'call', 'occurred_at' => now()->subDay(), 'notes' => 'Diskusi demo']);
+    $planned = $at('proposal', 30, ['name' => 'P planned']);
+    $planned->activities()->create(['type' => 'call', 'occurred_at' => now()->subDays(30), 'follow_up_at' => now()->addDays(2)]);
+    $interested = $at('interested', 4, ['name' => 'Interested']);
+
+    // Shipyards turn into qualified leads, distributors don't (yet).
+    $at('deal', 40, ['category' => 'Galangan Kapal']);
+    $at('not_interested', 40, ['category' => 'Distributor']);
+    $at('not_interested', 40, ['category' => 'Distributor']);
+    $distributor = $at('new', 1, ['name' => 'Distributor baru', 'category' => 'Distributor', 'review_count' => 500]);
+    $shipyard = $at('new', 60, ['name' => 'Galangan lama', 'category' => 'Galangan Kapal', 'review_count' => 3]); // found long ago, still listed
+
+    $rows = collect($this->getJson('/api/v1/leads/report?days=7')->assertOk()->json('data.priority'));
+
+    expect($rows->pluck('name')->take(5)->all())->toBe(['P cold', 'Q cold', 'Interested', 'Galangan lama', 'Distributor baru'])
+        ->and($rows->pluck('name'))->not->toContain('P warm', 'Q talked', 'P planned')
+        ->and($rows[0]['priority_reason'])->toBe(['type' => 'stale_proposal', 'days' => 8])
+        ->and($rows[2]['priority_reason']['type'])->toBe('qualify')
+        ->and($rows[3]['priority_reason'])->toBe(['type' => 'top_category'])
+        ->and($rows[4]['priority_reason'])->toBe(['type' => 'new']);
+    Carbon::setTestNow();
+});

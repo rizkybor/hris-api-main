@@ -90,6 +90,11 @@ class Lead extends Model
         return count(array_filter(array_intersect_key($this->qualification ?? [], array_flip(self::QUALIFICATION))));
     }
 
+    public function activities()
+    {
+        return $this->hasMany(CrmActivity::class);
+    }
+
     public function client()
     {
         return $this->belongsTo(Client::class, 'client_id');
