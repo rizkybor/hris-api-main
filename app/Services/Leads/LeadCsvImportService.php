@@ -40,6 +40,7 @@ class LeadCsvImportService
     /** Follow-up labels as written in the Google Sheet dropdown. */
     private const STATUS_LABELS = [
         'belum dihubungi' => 'new', 'sudah dihubungi' => 'contacted', 'tertarik' => 'interested',
+        'berkualitas' => 'qualified', 'penawaran/demo' => 'proposal', 'penawaran' => 'proposal', 'demo' => 'proposal',
         'tidak tertarik' => 'not_interested', 'deal' => 'deal',
     ];
 

@@ -15,8 +15,10 @@ class LeadColumns
         'new' => 'Belum dihubungi',
         'contacted' => 'Sudah dihubungi',
         'interested' => 'Tertarik',
-        'not_interested' => 'Tidak tertarik',
+        'qualified' => 'Berkualitas',
+        'proposal' => 'Penawaran/Demo',
         'deal' => 'Deal',
+        'not_interested' => 'Tidak tertarik',
     ];
 
     /** Columns a person fills in the template, in order. */

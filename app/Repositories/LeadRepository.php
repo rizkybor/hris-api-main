@@ -177,12 +177,72 @@ class LeadRepository implements LeadRepositoryInterface
                 'with_email' => Lead::whereNotNull('email')->count(),
             ],
             'by_status' => $countBy(Lead::query(), 'status'),
+            'funnel' => $this->funnel($since),
             'new_by_category' => $countBy($new, 'category'),
             'new_by_location' => $countBy($new, 'location'),
             'weekly_trend' => $weeks->map(fn ($w) => ['label' => $w['label'], 'total' => $w['total'], 'no_website' => $w['no_website'], 'priority' => $w['priority']])->values(),
             'priority_rule' => $rule,
             'priority' => $priority,
             'now_has_website' => Lead::where('website_detected_at', '>=', $since)->orderByDesc('website_detected_at')->limit(100)->get(),
+        ];
+    }
+
+    /**
+     * Lead quality funnel for leads first contacted since $since: how many
+     * reached each stage (even if lost later), the step-to-step rate, the
+     * median days between stages, and which categories bring qualified leads.
+     */
+    private function funnel($since): array
+    {
+        $stages = Lead::FUNNEL;
+        $leads = Lead::query()->where('contacted_at', '>=', $since)
+            ->get(['id', 'category', 'status', ...array_values($stages)]);
+
+        $reached = fn ($rows, string $column) => $rows->filter(fn ($l) => $l->{$column} !== null)->count();
+
+        $steps = [];
+        $previous = null;
+        foreach ($stages as $stage => $column) {
+            $count = $reached($leads, $column);
+            $steps[] = [
+                'stage' => $stage,
+                'total' => $count,
+                // Share of the previous stage that made it here.
+                'rate' => $previous === null ? null : ($previous > 0 ? round($count / $previous * 100, 1) : 0.0),
+            ];
+            $previous = $count;
+        }
+
+        $medianDays = function (string $from, string $to) use ($leads): ?float {
+            $days = $leads->filter(fn ($l) => $l->{$from} && $l->{$to})
+                ->map(fn ($l) => $l->{$from}->diffInHours($l->{$to}) / 24)->sort()->values();
+            if ($days->isEmpty()) {
+                return null;
+            }
+            $mid = intdiv($days->count(), 2);
+
+            return round($days->count() % 2 ? $days[$mid] : ($days[$mid - 1] + $days[$mid]) / 2, 1);
+        };
+
+        $byCategory = $leads->groupBy(fn ($l) => $l->category ?: '-')
+            ->map(fn ($rows, $category) => [
+                'label' => $category,
+                'contacted' => $rows->count(),
+                'qualified' => $reached($rows, 'qualified_at'),
+                'deal' => $reached($rows, 'won_at'),
+                'rate' => round($reached($rows, 'qualified_at') / $rows->count() * 100, 1),
+            ])
+            ->sortByDesc(fn ($r) => [$r['qualified'], $r['contacted']])->values();
+
+        return [
+            'steps' => $steps,
+            'lost' => $leads->where('status', 'not_interested')->count(),
+            'qualified_rate' => $leads->count() ? round($reached($leads, 'qualified_at') / $leads->count() * 100, 1) : null,
+            'median_days' => [
+                'contacted_to_qualified' => $medianDays('contacted_at', 'qualified_at'),
+                'qualified_to_deal' => $medianDays('qualified_at', 'won_at'),
+            ],
+            'by_category' => $byCategory,
         ];
     }
 
