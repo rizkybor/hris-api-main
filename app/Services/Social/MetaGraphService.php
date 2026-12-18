@@ -302,7 +302,18 @@ class MetaGraphService
             return $response->json() ?? [];
         }
 
-        throw new RuntimeException(self::friendlyError($response->json('error') ?? [], $response->status()));
+        $error = $response->json('error') ?? [];
+        if (self::isRateLimit($error)) {
+            throw new MetaRateLimitedException(self::friendlyError($error, $response->status()));
+        }
+
+        throw new RuntimeException(self::friendlyError($error, $response->status()));
+    }
+
+    /** Meta's per-hour API call limits (app, user, page, policy), not the 100-posts-a-day limit. */
+    public static function isRateLimit(array $error): bool
+    {
+        return in_array((int) ($error['code'] ?? 0), [4, 17, 32, 613], true);
     }
 
     public static function friendlyError(array $error, int $status = 400): string
@@ -314,7 +325,8 @@ class MetaGraphService
         $hint = match (true) {
             $code === 190 => 'Token Meta tidak berlaku/kedaluwarsa. Hubungkan ulang di Pengaturan Konten Sosial.',
             $code === 10 || ($code >= 200 && $code < 300) => 'Izin aplikasi Meta kurang. Pastikan izin pages_manage_posts / instagram_content_publish sudah dicentang saat membuat token.',
-            in_array($code, [4, 17, 32, 613], true) || $subcode === 2207042 => 'Batas posting/permintaan Meta tercapai. Coba lagi nanti (Instagram maks. 100 posting per 24 jam).',
+            self::isRateLimit($error) => 'Batas jumlah permintaan API Meta per jam tercapai. Tunggu ±1 jam, lalu kirim ulang.',
+            $subcode === 2207042 => 'Batas posting Instagram tercapai (maks. 100 posting per 24 jam). Coba lagi besok.',
             $code === 9004 || in_array($subcode, [2207052, 2207026], true) => 'Instagram/Facebook tidak bisa mengambil media. File harus bisa diakses publik dari internet (server OPUS online) dan formatnya didukung.',
             $code === 100 && str_contains(strtolower($detail), 'aspect ratio') => 'Rasio gambar tidak didukung Instagram (Feed: antara 4:5 dan 1,91:1).',
             default => null,

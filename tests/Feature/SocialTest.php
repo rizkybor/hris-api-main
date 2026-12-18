@@ -256,6 +256,67 @@ it('reports publishing progress and explains an instagram video that never finis
         ->and($post->progress)->not->toHaveKey('started_at');
 });
 
+it('pauses on meta\'s hourly call limit and carries on with the same container', function () {
+    Queue::fake();
+    connectSocial();
+    fakeDriveFolder([
+        ['id' => 'VID', 'name' => 'reel.mp4', 'mimeType' => 'video/mp4', 'size' => '2048', 'videoMediaMetadata' => ['width' => 1080, 'height' => 1920, 'durationMillis' => 36500]],
+    ]);
+    Http::fake([
+        '*/v27.0/1784/media_publish' => Http::response(['id' => 'REEL1']),
+        '*/v27.0/1784/media' => Http::response(['id' => 'RC']),
+        '*/v27.0/RC*' => Http::sequence()->push(['error' => ['code' => 4, 'message' => '(#4) Application request limit reached']], 403)->push(['status_code' => 'FINISHED']),
+        '*/v27.0/REEL1*' => Http::response(['permalink' => 'https://instagram.com/reel/1']),
+    ]);
+
+    $this->postJson('/api/v1/social/posts', [
+        'format' => 'reels', 'caption' => 'Reel', 'targets' => ['instagram'], 'drive_folder_url' => DRIVE_FOLDER,
+        'media' => [['kind' => 'drive', 'drive_file_id' => 'VID']], 'action' => 'publish',
+    ])->assertCreated();
+    $post = SocialPost::first();
+
+    runPublishJob($post->id);
+    $post->refresh();
+    expect($post->status)->toBe('publishing')
+        ->and($post->errors)->toBeNull()
+        ->and($post->progress['ig']['units'][0]['container'])->toBe('RC') // kept for the next attempt
+        ->and($this->getJson("/api/v1/social/posts/{$post->id}")->json('data.publish_progress.retry_at'))->not->toBeNull();
+    Queue::assertPushed(PublishSocialPostJob::class, fn ($job) => $job->delay !== null);
+
+    runPublishJob($post->id);
+    expect($post->refresh()->status)->toBe('published')->and($post->ig_media_id)->toBe('REEL1');
+    expect(Http::recorded(fn (HttpRequest $r) => str_ends_with($r->url(), '/1784/media'))->count())->toBe(1);
+});
+
+it('gives up after repeated call-limit pauses with a message about the hourly limit', function () {
+    Queue::fake();
+    connectSocial();
+    fakeDriveFolder([
+        ['id' => 'VID', 'name' => 'reel.mp4', 'mimeType' => 'video/mp4', 'size' => '2048', 'videoMediaMetadata' => ['width' => 1080, 'height' => 1920, 'durationMillis' => 36500]],
+    ]);
+    Http::fake(['*/v27.0/1784/media' => Http::response(['error' => ['code' => 4, 'message' => '(#4) Application request limit reached']], 403)]);
+
+    $this->postJson('/api/v1/social/posts', [
+        'format' => 'reels', 'caption' => 'Reel', 'targets' => ['instagram'], 'drive_folder_url' => DRIVE_FOLDER,
+        'media' => [['kind' => 'drive', 'drive_file_id' => 'VID']], 'action' => 'publish',
+    ])->assertCreated();
+    $post = SocialPost::first();
+    $post->forceFill(['progress' => ['rate_waits' => PublishSocialPostJob::MAX_RATE_LIMIT_WAITS] + ($post->progress ?? [])])->save();
+
+    runPublishJob($post->id);
+    $post->refresh();
+    expect($post->status)->toBe('failed')
+        ->and($post->errors['instagram'])->toStartWith('Batas jumlah permintaan API Meta per jam tercapai.')
+        ->and($post->errors['instagram'])->not->toContain('100 posting');
+});
+
+it('polls instagram less often the longer a video takes', function () {
+    $schedule = array_map(fn ($r) => PublishSocialPostJob::pollDelay($r), range(1, PublishSocialPostJob::MAX_ROUNDS));
+    expect($schedule[0])->toBe(15)->and($schedule[10])->toBe(30)->and(end($schedule))->toBe(60)
+        ->and(array_sum($schedule))->toBeGreaterThan(25 * 60)->toBeLessThan(35 * 60)
+        ->and(PublishSocialPostJob::MAX_ROUNDS * 3600 / array_sum($schedule))->toBeLessThan(120); // well under Meta's ~200 calls/hour
+});
+
 it('uses an image in a reels post as the cover, else the video second', function () {
     connectSocial();
     fakeDriveFolder([
@@ -524,5 +585,6 @@ it('imports the content calendar sheet once', function () {
 
 it('maps meta errors to friendly messages', function () {
     expect(MetaGraphService::friendlyError(['code' => 190, 'message' => 'expired']))->toContain('Hubungkan ulang')
-        ->and(MetaGraphService::friendlyError(['code' => 4, 'message' => 'limit']))->toContain('100 posting');
+        ->and(MetaGraphService::friendlyError(['code' => 4, 'message' => 'limit']))->toContain('per jam')->not->toContain('100 posting')
+        ->and(MetaGraphService::friendlyError(['code' => 9, 'error_subcode' => 2207042, 'message' => 'max']))->toContain('100 posting per 24 jam');
 });

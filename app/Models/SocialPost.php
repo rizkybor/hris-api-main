@@ -98,8 +98,8 @@ class SocialPost extends Model
             'started_at' => $progress['started_at'] ?? null,
             'rounds' => (int) ($progress['rounds'] ?? 0),
             'max_rounds' => PublishSocialPostJob::MAX_ROUNDS,
-            'poll_seconds' => PublishSocialPostJob::POLL_SECONDS,
             'meta_status' => $progress['ig']['status'] ?? null,
+            'retry_at' => $progress['retry_at'] ?? null, // paused on Meta's hourly call limit
             'steps' => array_map(fn ($target) => [
                 'target' => $target,
                 'state' => match (true) {
