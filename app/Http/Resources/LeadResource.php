@@ -35,6 +35,8 @@ class LeadResource extends JsonResource
             'status_changed_at' => $this->status_changed_at,
             'qualification' => (object) array_map('boolval', array_intersect_key($this->qualification ?? [], array_flip(Lead::QUALIFICATION))),
             'qualification_score' => $this->qualificationScore(),
+            // Only on the report's follow-up priority list: why this lead is there.
+            'priority_reason' => $this->when(array_key_exists('priority_reason', $this->resource->getAttributes()), fn () => $this->resource->getAttributes()['priority_reason']),
             'stage_dates' => collect(Lead::FUNNEL)->map(fn ($column) => $this->{$column})->all(),
             'notes' => $this->notes,
             'client_id' => $this->client_id,

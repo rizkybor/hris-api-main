@@ -9,6 +9,8 @@ use App\Models\LeadFinderSetting;
 use App\Services\Leads\LeadMessageTemplates;
 use App\Support\WebsitePlatform;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 class LeadRepository implements LeadRepositoryInterface
@@ -160,9 +162,7 @@ class LeadRepository implements LeadRepositoryInterface
                 });
             });
 
-        // New, not contacted yet, matching the priority rule; most reviewed first.
-        $priority = $this->wherePriority((clone $new), $rule)->where('status', 'new')
-            ->orderByDesc('review_count')->orderByDesc('first_seen_at')->limit(100)->get();
+        $priority = $this->followUpPriority($rule);
 
         return [
             'days' => $days,
@@ -185,6 +185,84 @@ class LeadRepository implements LeadRepositoryInterface
             'priority' => $priority,
             'now_has_website' => Lead::where('website_detected_at', '>=', $since)->orderByDesc('website_detected_at')->limit(100)->get(),
         ];
+    }
+
+    /** Days without contact before a Berkualitas / Penawaran lead counts as going cold. */
+    public const STALE_DAYS = 7;
+
+    /**
+     * Who to contact next, most valuable first (max 100):
+     * 1. Penawaran/Demo, then Berkualitas, quiet for STALE_DAYS+ (closest to a deal, going cold);
+     * 2. Tertarik, not qualified yet (find out need, decision maker, budget, timeline);
+     * 3. Belum dihubungi matching the priority rule, any age: leads from categories
+     *    that bring qualified leads first, then most reviewed.
+     * Leads with an open follow-up are left out: they are on the Follow-up page.
+     * Each lead carries `priority_reason` {type, days?} for the label.
+     */
+    private function followUpPriority(array $rule, int $limit = 100): Collection
+    {
+        $base = fn () => Lead::query()
+            ->whereDoesntHave('activities', fn ($q) => $q->whereNotNull('follow_up_at')->whereNull('follow_up_done_at'))
+            ->withMax('activities as last_activity_at', 'occurred_at');
+        $lastTouch = fn (Lead $lead) => collect([$lead->last_activity_at ? Carbon::parse($lead->last_activity_at) : null, $lead->status_changed_at])->filter()->max();
+        $quietDays = fn (Lead $lead) => ($touch = $lastTouch($lead)) ? (int) $touch->diffInDays(now()) : null;
+
+        $stale = $base()->whereIn('status', ['proposal', 'qualified'])->get()
+            ->map(function (Lead $lead) use ($quietDays) {
+                $days = $quietDays($lead);
+
+                return $days === null || $days >= self::STALE_DAYS
+                    ? $lead->setAttribute('priority_reason', ['type' => "stale_{$lead->status}", 'days' => $days])
+                    : null;
+            })
+            ->filter()
+            ->sortBy(fn (Lead $l) => [$l->status === 'proposal' ? 0 : 1, -($l->priority_reason['days'] ?? PHP_INT_MAX)])
+            ->values();
+
+        $qualify = $base()->where('status', 'interested')->get()
+            ->map(fn (Lead $lead) => $lead->setAttribute('priority_reason', ['type' => 'qualify', 'days' => $quietDays($lead)]))
+            ->sortByDesc(fn (Lead $l) => $l->priority_reason['days'] ?? PHP_INT_MAX)
+            ->values();
+
+        $room = max(0, $limit - $stale->count() - $qualify->count());
+        $top = $this->topCategories();
+        $fresh = collect();
+        if ($room > 0) {
+            $query = $this->wherePriority($base()->where('status', 'new'), $rule);
+            if ($top) {
+                // Leads from the best categories first (CASE keeps their order).
+                $cases = collect($top)->values()->map(fn ($c, $i) => 'WHEN LOWER(category) = ? THEN '.$i)->implode(' ');
+                $query->orderByRaw("CASE {$cases} ELSE ".count($top).' END', array_map('mb_strtolower', array_values($top)));
+            }
+            $fresh = $query->orderByDesc('review_count')->orderByDesc('first_seen_at')->limit($room)->get()
+                ->map(fn (Lead $lead) => $lead->setAttribute('priority_reason', [
+                    'type' => in_array(mb_strtolower((string) $lead->category), array_map('mb_strtolower', $top), true) ? 'top_category' : 'new',
+                ]));
+        }
+
+        return $stale->concat($qualify)->concat($fresh)->take($limit)->values();
+    }
+
+    /**
+     * Categories that bring qualified leads at least as often as average
+     * (all contacted leads, at least one qualified), best first.
+     *
+     * @return array<int, string>
+     */
+    private function topCategories(): array
+    {
+        $rows = Lead::query()->whereNotNull('contacted_at')->whereNotNull('category')
+            ->select('category', DB::raw('COUNT(*) as contacted'), DB::raw('COUNT(qualified_at) as qualified'))
+            ->groupBy('category')->get();
+        $contacted = $rows->sum('contacted');
+        if (! $contacted) {
+            return [];
+        }
+        $average = $rows->sum('qualified') / $contacted;
+
+        return $rows->filter(fn ($r) => $r->qualified > 0 && $r->qualified / $r->contacted >= $average)
+            ->sortByDesc(fn ($r) => [$r->qualified / $r->contacted, $r->qualified])
+            ->pluck('category')->values()->all();
     }
 
     /**
