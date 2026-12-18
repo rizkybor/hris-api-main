@@ -167,7 +167,8 @@ test('report summarises leads', function () {
         // Default priority rule ignores the website: both new leads count.
         ->and($res->json('data.priority_rule'))->toBe(['website' => 'any', 'contact' => 'any'])
         ->and($res->json('data.summary.new_priority'))->toBe(2)
-        ->and($res->json('data.priority'))->toHaveCount(2);
+        // The follow-up list is not limited to the period: the 30-day-old lead is still uncontacted.
+        ->and($res->json('data.priority'))->toHaveCount(3);
 });
 
 test('the priority rule is a setting that drives the report and the list order', function () {
