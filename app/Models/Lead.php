@@ -26,6 +26,15 @@ class Lead extends Model
         'deal' => 'won_at',
     ];
 
+    /**
+     * Where leads come from. A suggestion list, not a rule: any short text
+     * is accepted (e.g. the name of an event).
+     */
+    public const SOURCES = ['google_maps', 'google_search', 'import', 'referral', 'website', 'instagram', 'whatsapp', 'event', 'other'];
+
+    /** Why a lead was lost (status "not_interested"); free text accepted too. */
+    public const LOST_REASONS = ['no_need', 'budget', 'has_vendor', 'timing', 'no_response', 'not_decision_maker', 'other'];
+
     /** What makes a lead "Berkualitas" (checklist, a guide rather than a gate). */
     public const QUALIFICATION = ['need', 'decision_maker', 'budget', 'timeline'];
 
@@ -33,13 +42,14 @@ class Lead extends Model
     {
         // Only sales-edited fields: scraper refreshes (rating, review count,
         // last_seen_at...) would otherwise flood the activity log every run.
-        return LogOptions::defaults()->logOnly(['status', 'notes', 'client_id', 'email', 'contact_name'])->logOnlyDirty()->dontSubmitEmptyLogs()->useLogName('Lead');
+        return LogOptions::defaults()->logOnly(['status', 'notes', 'client_id', 'email', 'contact_name', 'source', 'lost_reason'])->logOnlyDirty()->dontSubmitEmptyLogs()->useLogName('Lead');
     }
 
     protected $fillable = [
         'place_id', 'name', 'category', 'location', 'address', 'phone', 'email', 'email_source', 'email_checked_at', 'website', 'has_website',
         'contact_name', 'contact_role', 'contact_phone', 'contact_email', 'contact_linkedin',
         'rating', 'review_count', 'business_status', 'maps_url', 'status', 'notes', 'qualification', 'client_id',
+        'source', 'lost_reason', 'lost_note',
         'first_seen_at', 'last_seen_at', 'website_detected_at',
     ];
 
@@ -58,6 +68,7 @@ class Lead extends Model
         'qualified_at' => 'datetime',
         'proposal_at' => 'datetime',
         'won_at' => 'datetime',
+        'lost_at' => 'datetime',
     ];
 
     protected static function booted(): void
@@ -67,6 +78,12 @@ class Lead extends Model
             if ($lead->exists ? $lead->isDirty('status') : ($lead->status && $lead->status !== 'new')) {
                 $lead->status_changed_at = now();
                 $lead->stampFunnel();
+            }
+            // Lost since when; a lead that comes back drops its lost reason.
+            if ($lead->status === 'not_interested') {
+                $lead->lost_at ??= now();
+            } elseif ($lead->lost_at || $lead->lost_reason || $lead->lost_note) {
+                $lead->lost_at = $lead->lost_reason = $lead->lost_note = null;
             }
         });
     }
@@ -83,6 +100,16 @@ class Lead extends Model
         foreach (array_slice(self::FUNNEL, 0, $upTo + 1) as $column) {
             $this->{$column} ??= now();
         }
+    }
+
+    /** Source guessed from the place id: Serper = Google search, "manual-" = typed in the import template. */
+    public static function sourceForPlaceId(?string $placeId): string
+    {
+        return match (true) {
+            str_starts_with((string) $placeId, 'serper:') => 'google_search',
+            str_starts_with((string) $placeId, 'manual-') => 'import',
+            default => 'google_maps',
+        };
     }
 
     /** Ticked checklist items, e.g. 3 of 4. */

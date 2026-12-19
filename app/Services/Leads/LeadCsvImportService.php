@@ -2,7 +2,9 @@
 
 namespace App\Services\Leads;
 
+use App\Exports\Leads\LeadColumns;
 use App\Interfaces\LeadRepositoryInterface;
+use App\Models\Lead;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use RuntimeException;
 
@@ -35,6 +37,7 @@ class LeadCsvImportService
         'rekomendasi layanan jcd' => 'jcd_services',
         'alasan / bahan pitch' => 'pitch',
         'pertama ditemukan' => 'first_seen_at',
+        'sumber' => 'source', 'source' => 'source', 'sumber lead' => 'source',
     ];
 
     /** Follow-up labels as written in the Google Sheet dropdown. */
@@ -136,11 +139,13 @@ class LeadCsvImportService
                     ($r['pitch'] ?? '') !== '' ? 'Bahan pitch: '.$r['pitch'] : null,
                 ]));
                 $email = strtolower($r['email'] ?? '');
+                $source = $this->source($r['source'] ?? '');
                 $last = array_key_last($groups[$groupKey]);
                 $groups[$groupKey][$last] += array_filter([
                     'status' => $status,
                     'notes' => $notes ?: null,
                     'email' => filter_var($email, FILTER_VALIDATE_EMAIL) ? $email : null,
+                    'source' => $source,
                 ]);
             }
         } finally {
@@ -175,6 +180,19 @@ class LeadCsvImportService
         $key = implode('|', [$name, preg_replace('/\D/', '', $r['phone'] ?? ''), mb_strtolower(trim($r['address'] ?? ''))]);
 
         return 'manual-'.substr(sha1($key), 0, 32);
+    }
+
+    /** "Referensi" => referral; any other text is kept as it is (max 50). */
+    private function source(string $value): ?string
+    {
+        $value = trim($value);
+        if ($value === '') {
+            return null;
+        }
+        $labels = array_change_key_case(array_flip(LeadColumns::SOURCE_LABELS));
+        $key = mb_strtolower($value);
+
+        return $labels[$key] ?? (in_array($key, Lead::SOURCES, true) ? $key : mb_substr($value, 0, 50));
     }
 
     /** "'0812..." (Sheets) or 812... (Excel dropped the 0) → "0812...". */
