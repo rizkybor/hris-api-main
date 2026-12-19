@@ -23,6 +23,7 @@ class LeadMessageTemplates
     public const PLACEHOLDERS = [
         '{salam}' => 'Selamat pagi/siang/sore/malam (sesuai jam kirim)',
         '{nama_usaha}' => 'Nama usaha lead',
+        '{nama_kontak}' => 'Nama narahubung lead (kosong = "Bapak/Ibu")',
         '{kategori}' => 'Kategori lead',
         '{lokasi}' => 'Area/lokasi lead',
         '{alamat}' => 'Alamat lead',
