@@ -40,7 +40,7 @@ class LeadRepository implements LeadRepositoryInterface
         if (! empty($filters['search'])) {
             $query->search($filters['search']);
         }
-        foreach (['status', 'category', 'location'] as $column) {
+        foreach (['status', 'category', 'location', 'source', 'lost_reason'] as $column) {
             if (! empty($filters[$column])) {
                 $query->where($column, $filters[$column]);
             }
@@ -124,6 +124,9 @@ class LeadRepository implements LeadRepositoryInterface
             'statuses' => Lead::STATUSES,
             'categories' => Lead::query()->whereNotNull('category')->distinct()->orderBy('category')->pluck('category'),
             'locations' => Lead::query()->whereNotNull('location')->distinct()->orderBy('location')->pluck('location'),
+            // Suggestions first, then any other text sales typed in.
+            'sources' => collect(Lead::SOURCES)->merge(Lead::query()->whereNotNull('source')->distinct()->orderBy('source')->pluck('source'))->unique()->values(),
+            'lost_reasons' => collect(Lead::LOST_REASONS)->merge(Lead::query()->whereNotNull('lost_reason')->distinct()->orderBy('lost_reason')->pluck('lost_reason'))->unique()->values(),
             // WhatsApp/email text per category, filled in by the list.
             'message_templates' => LeadMessageTemplates::forLeads(),
         ];
@@ -178,6 +181,8 @@ class LeadRepository implements LeadRepositoryInterface
             ],
             'by_status' => $countBy(Lead::query(), 'status'),
             'funnel' => $this->funnel($since),
+            'by_source' => $this->bySource($since),
+            'lost' => $this->lostReasons($since),
             'new_by_category' => $countBy($new, 'category'),
             'new_by_location' => $countBy($new, 'location'),
             'weekly_trend' => $weeks->map(fn ($w) => ['label' => $w['label'], 'total' => $w['total'], 'no_website' => $w['no_website'], 'priority' => $w['priority']])->values(),
@@ -324,6 +329,66 @@ class LeadRepository implements LeadRepositoryInterface
         ];
     }
 
+    /**
+     * Which sources bring leads that buy: leads found since $since per
+     * source, how many were contacted, qualified and closed, and the share
+     * of contacted leads that became qualified.
+     */
+    private function bySource($since): array
+    {
+        return Lead::query()->where('first_seen_at', '>=', $since)
+            ->select('source', DB::raw('COUNT(*) as total'), DB::raw('COUNT(contacted_at) as contacted'),
+                DB::raw('COUNT(qualified_at) as qualified'), DB::raw('COUNT(won_at) as deal'))
+            ->groupBy('source')->get()
+            ->map(fn ($r) => [
+                'source' => $r->source,
+                'total' => (int) $r->total,
+                'contacted' => (int) $r->contacted,
+                'qualified' => (int) $r->qualified,
+                'deal' => (int) $r->deal,
+                'rate' => $r->contacted ? round($r->qualified / $r->contacted * 100, 1) : null,
+            ])
+            ->sortByDesc(fn ($r) => [$r['deal'], $r['qualified'], $r['total']])->values()->all();
+    }
+
+    /**
+     * Leads lost since $since: why (reason, null = not filled in) and how
+     * far they got first (the last funnel stage reached).
+     */
+    private function lostReasons($since): array
+    {
+        $leads = Lead::query()->where('status', 'not_interested')->where('lost_at', '>=', $since)
+            ->get(['id', 'lost_reason', ...array_values(Lead::FUNNEL)]);
+        $total = $leads->count();
+        $stageOf = function (Lead $lead) {
+            $stage = 'new';
+            foreach (Lead::FUNNEL as $name => $column) {
+                if ($lead->{$column}) {
+                    $stage = $name;
+                }
+            }
+
+            return $stage;
+        };
+
+        return [
+            'total' => $total,
+            'without_reason' => $leads->whereNull('lost_reason')->count(),
+            'reasons' => $leads->whereNotNull('lost_reason')->groupBy('lost_reason')
+                ->map(fn ($rows, $reason) => [
+                    'reason' => $reason,
+                    'total' => $rows->count(),
+                    'share' => round($rows->count() / $total * 100, 1),
+                    // Lost after showing interest hurts more than a cold "no".
+                    'after_interest' => $rows->filter(fn ($l) => $l->interested_at !== null)->count(),
+                ])
+                ->sortByDesc('total')->values()->all(),
+            'by_stage' => collect(['new', ...array_keys(Lead::FUNNEL)])
+                ->map(fn ($stage) => ['stage' => $stage, 'total' => $leads->filter(fn ($l) => $stageOf($l) === $stage)->count()])
+                ->filter(fn ($r) => $r['total'] > 0)->values()->all(),
+        ];
+    }
+
     /** Only leads matching the priority rule (website any|without|with, contact any|phone|email). */
     private function wherePriority(Builder $query, array $rule): Builder
     {
@@ -420,6 +485,8 @@ class LeadRepository implements LeadRepositoryInterface
                     'location' => $lead->location,
                     'status' => $lead->status,
                     'status_changed_at' => $lead->status_changed_at,
+                    'source' => $lead->source ?? ($place['source'] ?? Lead::sourceForPlaceId($placeId)),
+                    'lost_at' => $lead->lost_at,
                     // sales' notes stay; an empty one gets the new note
                     'notes' => filled($lead->notes) ? $lead->notes : ($place['notes'] ?? null),
                     'first_seen_at' => $lead->first_seen_at,
@@ -437,6 +504,8 @@ class LeadRepository implements LeadRepositoryInterface
                     'location' => $location,
                     'status' => $place['status'] ?? 'new',
                     'status_changed_at' => ($place['status'] ?? 'new') !== 'new' ? $now : null,
+                    'source' => $place['source'] ?? Lead::sourceForPlaceId($placeId),
+                    'lost_at' => ($place['status'] ?? null) === 'not_interested' ? $now : null,
                     'notes' => $place['notes'] ?? null,
                     'first_seen_at' => $place['first_seen_at'] ?? $now,
                     'created_at' => $now,
@@ -451,7 +520,7 @@ class LeadRepository implements LeadRepositoryInterface
         }
 
         $updateColumns = ['name', 'address', 'phone', 'website', 'rating', 'review_count', 'business_status', 'maps_url',
-            'has_website', 'last_seen_at', 'updated_at', 'notes', 'email', 'email_source', 'website_detected_at', 'email_checked_at'];
+            'has_website', 'last_seen_at', 'updated_at', 'notes', 'source', 'email', 'email_source', 'website_detected_at', 'email_checked_at'];
         foreach (array_chunk($rows, 500) as $chunk) {
             Lead::upsert($chunk, ['place_id'], $updateColumns);
         }
