@@ -7,6 +7,7 @@ use App\Http\Resources\CrmActivityResource;
 use App\Models\Client;
 use App\Models\CrmActivity;
 use App\Models\Lead;
+use App\Services\Leads\SalesRhythm;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
@@ -66,7 +67,7 @@ class CrmActivityController extends Controller implements HasMiddleware
             $query = $this->clientScope(CrmActivity::query(), $client->id);
         }
 
-        $activities = $query->with(['lead:id,name,phone,client_id', 'client:id,name,pic_name,pic_phone', 'creator:id,name'])
+        $activities = $query->with(['lead:id,name,phone,contact_name,contact_phone,client_id', 'client:id,name,pic_name,pic_phone', 'creator:id,name'])
             ->orderByDesc('occurred_at')
             ->orderByDesc('id')
             ->limit(300)
@@ -84,6 +85,9 @@ class CrmActivityController extends Controller implements HasMiddleware
             // Logging the result of a follow-up closes the subject's earlier
             // open follow-ups (on by default; the form can switch it off).
             'close_previous' => ['sometimes', 'boolean'],
+            // A lead contact without a follow-up date gets the next step of
+            // the follow-up sequence (on by default; see SalesRhythm).
+            'auto_follow_up' => ['sometimes', 'boolean'],
         ], $this->messages());
 
         $subject = ! empty($data['lead_id']) ? 'lead' : 'client';
@@ -117,12 +121,15 @@ class CrmActivityController extends Controller implements HasMiddleware
                 if ($lead && $lead->status === 'new') {
                     $lead->update(['status' => 'contacted']);
                 }
+                if ($lead && ! $activity->follow_up_at && ($data['auto_follow_up'] ?? true) && ($next = SalesRhythm::nextStep($lead))) {
+                    $activity->update(['follow_up_at' => $next['at'], 'follow_up_note' => $activity->follow_up_note ?: $next['note']]);
+                }
             }
 
             return $activity;
         });
 
-        $activity->load(['lead:id,name,phone,client_id,status,status_changed_at', 'client:id,name,pic_name,pic_phone', 'creator:id,name']);
+        $activity->load(['lead:id,name,phone,contact_name,contact_phone,client_id,status,status_changed_at', 'client:id,name,pic_name,pic_phone', 'creator:id,name']);
 
         return ResponseHelper::jsonResponse(true, 'Aktivitas dicatat', new CrmActivityResource($activity), 201);
     }
@@ -155,7 +162,7 @@ class CrmActivityController extends Controller implements HasMiddleware
             $activity->follow_up_notified_at = null;
         }
         $activity->save();
-        $activity->load(['lead:id,name,phone,client_id', 'client:id,name,pic_name,pic_phone', 'creator:id,name']);
+        $activity->load(['lead:id,name,phone,contact_name,contact_phone,client_id', 'client:id,name,pic_name,pic_phone', 'creator:id,name']);
 
         return ResponseHelper::jsonResponse(true, 'Aktivitas diperbarui', new CrmActivityResource($activity), 200);
     }
@@ -188,7 +195,7 @@ class CrmActivityController extends Controller implements HasMiddleware
         }
 
         $activity->update(['follow_up_done_at' => ($data['done'] ?? true) ? now() : null]);
-        $activity->load(['lead:id,name,phone,client_id', 'client:id,name,pic_name,pic_phone', 'creator:id,name']);
+        $activity->load(['lead:id,name,phone,contact_name,contact_phone,client_id', 'client:id,name,pic_name,pic_phone', 'creator:id,name']);
 
         return ResponseHelper::jsonResponse(true, 'Follow-up diperbarui', new CrmActivityResource($activity), 200);
     }
@@ -221,7 +228,7 @@ class CrmActivityController extends Controller implements HasMiddleware
             'upcoming' => (clone $query)->where('follow_up_at', '>', $todayEnd)->count(),
         ];
 
-        $items = $query->with(['lead:id,name,phone,client_id,status', 'client:id,name,pic_name,pic_phone', 'creator:id,name'])
+        $items = $query->with(['lead:id,name,phone,contact_name,contact_phone,client_id,status', 'client:id,name,pic_name,pic_phone', 'creator:id,name'])
             ->orderBy('follow_up_at')
             ->limit((int) $request->input('limit', 200))
             ->get();

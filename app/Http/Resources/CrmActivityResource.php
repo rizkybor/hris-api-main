@@ -49,8 +49,10 @@ class CrmActivityResource extends JsonResource
                 'type' => 'lead',
                 'id' => $lead->id,
                 'name' => $lead->name,
-                'phone' => $lead->phone,
-                'whatsapp' => $lead->whatsapp_number,
+                // The decision maker, when known (same shape as a client's PIC).
+                'contact' => $lead->contact_name,
+                'phone' => $lead->contact_phone ?: $lead->phone,
+                'whatsapp' => $lead->contact_whatsapp ?: $lead->whatsapp_number,
                 'client_id' => $lead->client_id,
                 'status' => $lead->status,
                 'status_changed_at' => $lead->status_changed_at?->toIso8601String(),

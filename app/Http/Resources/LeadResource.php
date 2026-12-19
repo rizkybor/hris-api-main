@@ -23,6 +23,13 @@ class LeadResource extends JsonResource
             'email' => $this->email,
             'email_source' => $this->email_source,
             'email_checked_at' => $this->email_checked_at,
+            // The decision maker (owner / purchasing manager) to talk to.
+            'contact_name' => $this->contact_name,
+            'contact_role' => $this->contact_role,
+            'contact_phone' => $this->contact_phone,
+            'contact_whatsapp' => $this->contact_whatsapp,
+            'contact_email' => $this->contact_email,
+            'contact_linkedin' => $this->contact_linkedin,
             'website' => $this->website,
             'has_website' => $this->has_website,
             // e.g. ['label' => 'Tokopedia', 'type' => 'marketplace'] when the "website" is a platform page
