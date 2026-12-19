@@ -11,6 +11,7 @@ class LeadFinderSetting extends Model
         'serper_api_key', 'serper_usage_count',
         'wa_template', 'email_subject', 'email_template', 'updated_by',
         'priority_website', 'priority_contact',
+        'follow_up_cadence', 'weekly_targets',
     ];
 
     /** Priority rule options: website any|without|with, contact any|phone|email. */
@@ -23,6 +24,8 @@ class LeadFinderSetting extends Model
         'max_places_per_search' => 'integer',
         'serper_api_key' => 'encrypted',
         'serper_usage_count' => 'integer',
+        'follow_up_cadence' => 'array',
+        'weekly_targets' => 'array',
     ];
 
     protected $hidden = ['apify_token', 'serper_api_key'];

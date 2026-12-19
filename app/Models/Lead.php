@@ -33,11 +33,12 @@ class Lead extends Model
     {
         // Only sales-edited fields: scraper refreshes (rating, review count,
         // last_seen_at...) would otherwise flood the activity log every run.
-        return LogOptions::defaults()->logOnly(['status', 'notes', 'client_id', 'email'])->logOnlyDirty()->dontSubmitEmptyLogs()->useLogName('Lead');
+        return LogOptions::defaults()->logOnly(['status', 'notes', 'client_id', 'email', 'contact_name'])->logOnlyDirty()->dontSubmitEmptyLogs()->useLogName('Lead');
     }
 
     protected $fillable = [
         'place_id', 'name', 'category', 'location', 'address', 'phone', 'email', 'email_source', 'email_checked_at', 'website', 'has_website',
+        'contact_name', 'contact_role', 'contact_phone', 'contact_email', 'contact_linkedin',
         'rating', 'review_count', 'business_status', 'maps_url', 'status', 'notes', 'qualification', 'client_id',
         'first_seen_at', 'last_seen_at', 'website_detected_at',
     ];
@@ -103,7 +104,18 @@ class Lead extends Model
     /** Indonesian mobile number (08xx / +628xx) as wa.me digits, else null (landlines can't WhatsApp). */
     public function getWhatsappNumberAttribute(): ?string
     {
-        $digits = preg_replace('/\D/', '', (string) $this->phone);
+        return self::waDigits($this->phone);
+    }
+
+    /** The decision maker's own WhatsApp, when their number is a mobile one. */
+    public function getContactWhatsappAttribute(): ?string
+    {
+        return self::waDigits($this->contact_phone);
+    }
+
+    private static function waDigits(?string $phone): ?string
+    {
+        $digits = preg_replace('/\D/', '', (string) $phone);
         if (str_starts_with($digits, '0')) {
             $digits = '62'.substr($digits, 1);
         }
@@ -117,6 +129,7 @@ class Lead extends Model
             $q->where('name', 'like', '%'.$search.'%')
                 ->orWhere('phone', 'like', '%'.$search.'%')
                 ->orWhere('email', 'like', '%'.$search.'%')
+                ->orWhere('contact_name', 'like', '%'.$search.'%')
                 ->orWhere('address', 'like', '%'.$search.'%')
                 ->orWhere('notes', 'like', '%'.$search.'%');
         });

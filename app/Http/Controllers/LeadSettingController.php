@@ -8,6 +8,7 @@ use App\Models\LeadFinderSetting;
 use App\Models\LeadLocation;
 use App\Services\Leads\ApifyService;
 use App\Services\Leads\LeadMessageTemplates;
+use App\Services\Leads\SalesRhythm;
 use App\Services\Leads\SerperService;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
@@ -36,6 +37,7 @@ class LeadSettingController extends Controller implements HasMiddleware
             'locations' => LeadLocation::orderBy('name')->get(),
             'message_templates' => $this->templatesPayload(),
             'priority' => LeadFinderSetting::priorityRule(),
+            'rhythm' => SalesRhythm::settings(),
         ], 200);
     }
 
@@ -54,6 +56,16 @@ class LeadSettingController extends Controller implements HasMiddleware
         $setting->save();
 
         return ResponseHelper::jsonResponse(true, 'Prioritas leads disimpan', LeadFinderSetting::priorityRule(), 200);
+    }
+
+    /** Follow-up sequence and weekly targets (SalesRhythm). */
+    public function updateRhythm(Request $request)
+    {
+        SalesRhythm::save($request->validate(SalesRhythm::rules(), [
+            'cadence.*.day.distinct' => 'Hari tiap langkah follow-up harus berbeda.',
+        ]), $request->user()?->id);
+
+        return ResponseHelper::jsonResponse(true, 'Ritme follow-up disimpan', SalesRhythm::settings(), 200);
     }
 
     public function storeCategory(Request $request)

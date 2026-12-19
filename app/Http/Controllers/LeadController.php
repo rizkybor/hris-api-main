@@ -12,6 +12,7 @@ use App\Jobs\FindLeadEmailsJob;
 use App\Models\Lead;
 use App\Repositories\LeadRepository;
 use App\Services\Leads\LeadCsvImportService;
+use App\Services\Leads\SalesRhythm;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
@@ -29,7 +30,7 @@ class LeadController extends Controller implements HasMiddleware
     public static function middleware()
     {
         return [
-            new Middleware(PermissionMiddleware::using(['leads-menu|leads-list|leads-edit|leads-delete']), only: ['getAllPaginated', 'show', 'filterOptions', 'report', 'export']),
+            new Middleware(PermissionMiddleware::using(['leads-menu|leads-list|leads-edit|leads-delete']), only: ['getAllPaginated', 'show', 'filterOptions', 'report', 'export', 'weeklyProgress']),
             new Middleware(PermissionMiddleware::using(['leads-edit']), only: ['update', 'bulkUpdate']),
             new Middleware(PermissionMiddleware::using(['leads-delete']), only: ['destroy', 'bulkDelete', 'deleteAll']),
             new Middleware(PermissionMiddleware::using(['leads-convert']), only: ['convertToClient']),
@@ -146,7 +147,7 @@ class LeadController extends Controller implements HasMiddleware
             'ids.*' => 'integer',
             'data' => 'required|array|min:1',
         ]);
-        $data = validator($validated['data'], collect($this->editableRules())->except(['email', 'name', 'phone', 'qualification', 'qualification.*'])->all())->validate();
+        $data = validator($validated['data'], collect($this->editableRules())->except(['email', 'name', 'phone', 'qualification', 'qualification.*', 'contact_name', 'contact_role', 'contact_phone', 'contact_email', 'contact_linkedin'])->all())->validate();
 
         try {
             $count = $this->leadRepository->bulkUpdate($validated['ids'], $data);
@@ -188,6 +189,12 @@ class LeadController extends Controller implements HasMiddleware
         } catch (\Throwable $e) {
             return ResponseHelper::jsonResponse(false, 'Internal Server Error: '.$e->getMessage(), null, 500);
         }
+    }
+
+    /** This week's contacts, follow-ups and offers against the weekly targets. */
+    public function weeklyProgress()
+    {
+        return ResponseHelper::jsonResponse(true, 'Weekly Progress Retrieved Successfully', SalesRhythm::weeklyProgress(), 200);
     }
 
     public function report(Request $request)
@@ -335,6 +342,11 @@ class LeadController extends Controller implements HasMiddleware
             'category' => ['sometimes', 'nullable', 'string', 'max:255'],
             'location' => ['sometimes', 'nullable', 'string', 'max:255'],
             'address' => ['sometimes', 'nullable', 'string'],
+            'contact_name' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'contact_role' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'contact_phone' => ['sometimes', 'nullable', 'string', 'max:50'],
+            'contact_email' => ['sometimes', 'nullable', 'email', 'max:255'],
+            'contact_linkedin' => ['sometimes', 'nullable', 'url:http,https', 'max:500'],
         ];
     }
 }
