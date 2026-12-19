@@ -46,6 +46,8 @@ class LeadController extends Controller implements HasMiddleware
             'status' => ['nullable', Rule::in(Lead::STATUSES)],
             'category' => 'nullable|string',
             'location' => 'nullable|string',
+            'source' => 'nullable|string|max:50',
+            'lost_reason' => 'nullable|string|max:50',
             'has_website' => 'nullable|in:0,1,true,false',
             'has_email' => 'nullable|in:0,1,true,false',
             'new_days' => 'nullable|integer|min:1|max:365',
@@ -70,6 +72,8 @@ class LeadController extends Controller implements HasMiddleware
             'status' => ['nullable', Rule::in(Lead::STATUSES)],
             'category' => 'nullable|string',
             'location' => 'nullable|string',
+            'source' => 'nullable|string|max:50',
+            'lost_reason' => 'nullable|string|max:50',
             'has_website' => 'nullable|in:0,1,true,false',
             'has_email' => 'nullable|in:0,1,true,false',
             'new_days' => 'nullable|integer|min:1|max:365',
@@ -347,6 +351,10 @@ class LeadController extends Controller implements HasMiddleware
             'contact_phone' => ['sometimes', 'nullable', 'string', 'max:50'],
             'contact_email' => ['sometimes', 'nullable', 'email', 'max:255'],
             'contact_linkedin' => ['sometimes', 'nullable', 'url:http,https', 'max:500'],
+            // Suggestion lists in the form, but any short text is fine.
+            'source' => ['sometimes', 'nullable', 'string', 'max:50'],
+            'lost_reason' => ['sometimes', 'nullable', 'string', 'max:50'],
+            'lost_note' => ['sometimes', 'nullable', 'string', 'max:500'],
         ];
     }
 }

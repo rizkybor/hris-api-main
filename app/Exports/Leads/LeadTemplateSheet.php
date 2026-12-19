@@ -25,7 +25,7 @@ class LeadTemplateSheet implements WithColumnWidths, WithEvents, WithHeadings, W
 
     public function columnWidths(): array
     {
-        return ['A' => 32, 'B' => 18, 'C' => 18, 'D' => 40, 'E' => 18, 'F' => 28, 'G' => 32, 'H' => 18, 'I' => 50, 'J' => 40];
+        return ['A' => 32, 'B' => 18, 'C' => 18, 'D' => 40, 'E' => 18, 'F' => 28, 'G' => 32, 'H' => 18, 'I' => 50, 'J' => 40, 'K' => 18];
     }
 
     public function styles(Worksheet $sheet)
@@ -63,8 +63,19 @@ class LeadTemplateSheet implements WithColumnWidths, WithEvents, WithHeadings, W
                     ->setFormula1('"'.implode(',', LeadColumns::STATUS_LABELS).'"');
                 $validation->setSqref("{$status}2:{$status}{$last}");
 
+                // Sumber: suggestions only, any other text is accepted too.
+                $source = LeadColumns::letter(LeadColumns::TEMPLATE, 'Sumber');
+                $sourceList = $sheet->getCell("{$source}2")->getDataValidation();
+                $sourceList->setType(DataValidation::TYPE_LIST)
+                    ->setAllowBlank(true)
+                    ->setShowDropDown(true)
+                    ->setShowErrorMessage(false)
+                    ->setFormula1('"'.implode(',', LeadColumns::SOURCE_LABELS).'"');
+                $sourceList->setSqref("{$source}2:{$source}{$last}");
+
                 $sheet->getComment('A1')->getText()->createText('Wajib diisi. Baris tanpa Nama Bisnis dilewati.');
                 $sheet->getComment('E1')->getText()->createText('Tulis seperti 0812xxxx. Nomor HP bisa langsung dihubungi lewat WhatsApp.');
+                $sheet->getComment('K1')->getText()->createText('Opsional. Dari mana lead ini didapat, mis. Referensi atau Event/Pameran. Kosong = Impor (atau Google Maps bila ada link).');
                 $sheet->getComment('J1')->getText()->createText('Opsional. Link dari Google Maps membuat upload ulang tidak membuat data dobel.');
             },
         ];

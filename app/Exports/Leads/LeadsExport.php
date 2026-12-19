@@ -60,6 +60,7 @@ class LeadsExport extends DefaultValueBinder implements FromQuery, WithColumnWid
             LeadColumns::STATUS_LABELS[$lead->status] ?? $lead->status,
             $lead->notes,
             $lead->maps_url,
+            LeadColumns::SOURCE_LABELS[$lead->source] ?? $lead->source,
             $lead->rating,
             $lead->review_count,
             $lead->business_status,
@@ -68,6 +69,7 @@ class LeadsExport extends DefaultValueBinder implements FromQuery, WithColumnWid
             $date($lead->last_seen_at),
             $date($lead->status_changed_at),
             $lead->client?->name,
+            $lead->status === 'not_interested' ? implode(' — ', array_filter([LeadColumns::LOST_REASON_LABELS[$lead->lost_reason] ?? $lead->lost_reason, $lead->lost_note])) : null,
         ];
     }
 
@@ -85,8 +87,8 @@ class LeadsExport extends DefaultValueBinder implements FromQuery, WithColumnWid
 
     public function columnWidths(): array
     {
-        return ['A' => 32, 'B' => 18, 'C' => 18, 'D' => 40, 'E' => 18, 'F' => 28, 'G' => 32, 'H' => 18, 'I' => 50, 'J' => 40,
-            'K' => 9, 'L' => 14, 'M' => 20, 'N' => 30, 'O' => 18, 'P' => 18, 'Q' => 24];
+        return ['A' => 32, 'B' => 18, 'C' => 18, 'D' => 40, 'E' => 18, 'F' => 28, 'G' => 32, 'H' => 18, 'I' => 50, 'J' => 40, 'K' => 18,
+            'L' => 9, 'M' => 14, 'N' => 20, 'O' => 30, 'P' => 18, 'Q' => 18, 'R' => 18, 'S' => 24, 'T' => 40];
     }
 
     public function styles(Worksheet $sheet)
@@ -107,7 +109,7 @@ class LeadsExport extends DefaultValueBinder implements FromQuery, WithColumnWid
                 $sheet = $event->sheet->getDelegate();
                 $sheet->freezePane('B2');
                 $sheet->setAutoFilter($sheet->calculateWorksheetDimension());
-                $sheet->getStyle('A:Q')->getAlignment()->setVertical(Alignment::VERTICAL_TOP);
+                $sheet->getStyle('A:T')->getAlignment()->setVertical(Alignment::VERTICAL_TOP);
                 $sheet->getStyle('I:I')->getAlignment()->setWrapText(true);
             },
         ];
