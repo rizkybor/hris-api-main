@@ -77,6 +77,70 @@ class SalesRhythm
     }
 
     /**
+     * Catch-up for "Sudah dihubungi" leads without a follow-up (e.g. the
+     * status was changed by hand, so no contact was logged): schedules the
+     * step they are due for, counted from the first contact date. A step
+     * already past is due now. Each schedule is a "note" activity, so it
+     * does not count as a contact.
+     *
+     * @param  array<int, int>  $ids
+     * @return array{scheduled: int, skipped: array{not_contacted: int, has_follow_up: int, sequence_done: int}}
+     */
+    public static function scheduleMissing(array $ids, ?int $userId): array
+    {
+        $steps = self::cadence();
+        $result = ['scheduled' => 0, 'skipped' => ['not_contacted' => 0, 'has_follow_up' => 0, 'sequence_done' => 0]];
+
+        Lead::whereIn('id', $ids)
+            ->withCount([
+                'activities as touches' => fn ($q) => $q->where('type', '!=', 'note'),
+                'activities as open_follow_ups' => fn ($q) => $q->openFollowUp(),
+            ])
+            ->withMin(['activities as first_touch_at' => fn ($q) => $q->where('type', '!=', 'note')], 'occurred_at')
+            ->each(function (Lead $lead) use ($steps, $userId, &$result) {
+                if ($lead->status !== 'contacted') {
+                    $result['skipped']['not_contacted']++;
+
+                    return;
+                }
+                if ($lead->open_follow_ups > 0) {
+                    $result['skipped']['has_follow_up']++;
+
+                    return;
+                }
+                // A status changed by hand counts as the first contact.
+                $touches = max(1, (int) $lead->touches);
+                if (! isset($steps[$touches - 1])) {
+                    $result['skipped']['sequence_done']++;
+
+                    return;
+                }
+
+                $first = collect([$lead->contacted_at, $lead->first_touch_at ? Carbon::parse($lead->first_touch_at) : null, $lead->status_changed_at])->filter()->min() ?? now();
+                $at = $first->copy()->timezone(CrmActivity::TIMEZONE)->startOfDay()
+                    ->addDays($steps[$touches - 1]['day'])->setTime(self::FOLLOW_UP_HOUR, 0)->utc();
+
+                CrmActivity::create([
+                    'lead_id' => $lead->id,
+                    'type' => 'note',
+                    'occurred_at' => now(),
+                    'notes' => 'Follow-up dijadwalkan dari urutan (jadwalkan massal).',
+                    'follow_up_at' => $at->isPast() ? now() : $at,
+                    'follow_up_note' => self::stepNote($steps, $touches),
+                    'created_by' => $userId,
+                ]);
+                $result['scheduled']++;
+            });
+
+        return $result;
+    }
+
+    private static function stepNote(array $steps, int $step): string
+    {
+        return mb_substr("Urutan {$step}/".count($steps).': '.($steps[$step - 1]['note'] ?: 'Follow-up'), 0, 255);
+    }
+
+    /**
      * The step to schedule after the lead's latest contact, or null when the
      * lead has answered (moved past "Sudah dihubungi") or the steps ran out.
      *
@@ -100,7 +164,7 @@ class SalesRhythm
             'step' => $touches,
             'total' => $total,
             'at' => Carbon::now(CrmActivity::TIMEZONE)->addDays(max(1, $gap))->setTime(self::FOLLOW_UP_HOUR, 0)->utc(),
-            'note' => mb_substr("Urutan {$touches}/{$total}: ".($steps[$touches - 1]['note'] ?: 'Follow-up'), 0, 255),
+            'note' => self::stepNote($steps, $touches),
         ];
     }
 

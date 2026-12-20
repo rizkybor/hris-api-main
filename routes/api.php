@@ -491,6 +491,7 @@ Route::prefix('v1')
             Route::get('leads/export', [LeadController::class, 'export']);
             Route::get('leads/import-template', [LeadController::class, 'importTemplate']);
             Route::post('leads/bulk-update', [LeadController::class, 'bulkUpdate']);
+            Route::post('leads/bulk-follow-ups', [LeadController::class, 'bulkScheduleFollowUps']);
             Route::post('leads/bulk-delete', [LeadController::class, 'bulkDelete']);
             Route::post('leads/delete-all', [LeadController::class, 'deleteAll']);
             Route::post('leads/import-csv', [LeadController::class, 'importCsv']);
