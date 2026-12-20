@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Routing\Controllers\Middleware;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Maatwebsite\Excel\Facades\Excel;
@@ -31,7 +32,7 @@ class LeadController extends Controller implements HasMiddleware
     {
         return [
             new Middleware(PermissionMiddleware::using(['leads-menu|leads-list|leads-edit|leads-delete']), only: ['getAllPaginated', 'show', 'filterOptions', 'report', 'export', 'weeklyProgress']),
-            new Middleware(PermissionMiddleware::using(['leads-edit']), only: ['update', 'bulkUpdate']),
+            new Middleware(PermissionMiddleware::using(['leads-edit']), only: ['update', 'bulkUpdate', 'bulkScheduleFollowUps']),
             new Middleware(PermissionMiddleware::using(['leads-delete']), only: ['destroy', 'bulkDelete', 'deleteAll']),
             new Middleware(PermissionMiddleware::using(['leads-convert']), only: ['convertToClient']),
             new Middleware(PermissionMiddleware::using(['leads-search']), only: ['importCsv', 'findEmails', 'importTemplate']),
@@ -157,6 +158,26 @@ class LeadController extends Controller implements HasMiddleware
             $count = $this->leadRepository->bulkUpdate($validated['ids'], $data);
 
             return ResponseHelper::jsonResponse(true, "{$count} lead diperbarui", ['updated' => $count], 200);
+        } catch (\Throwable $e) {
+            return ResponseHelper::jsonResponse(false, 'Internal Server Error: '.$e->getMessage(), null, 500);
+        }
+    }
+
+    /** Schedule the due follow-up step for selected "Sudah dihubungi" leads that have none. */
+    public function bulkScheduleFollowUps(Request $request)
+    {
+        $validated = $request->validate([
+            'ids' => 'required|array|min:1|max:500',
+            'ids.*' => 'integer',
+        ]);
+        if (! SalesRhythm::cadence()) {
+            return ResponseHelper::jsonResponse(false, 'Urutan follow-up masih kosong. Isi dulu di Pencarian & Pengaturan › Ritme penjualan.', null, 422);
+        }
+
+        try {
+            $result = SalesRhythm::scheduleMissing($validated['ids'], Auth::id());
+
+            return ResponseHelper::jsonResponse(true, "{$result['scheduled']} follow-up dijadwalkan", $result, 200);
         } catch (\Throwable $e) {
             return ResponseHelper::jsonResponse(false, 'Internal Server Error: '.$e->getMessage(), null, 500);
         }

@@ -140,3 +140,62 @@ test('a lead keeps its decision maker, searchable, with their own WhatsApp', fun
     $this->putJson("/api/v1/leads/{$lead->id}", ['contact_linkedin' => 'bukan-url'])->assertUnprocessable();
     $this->getJson('/api/v1/leads/all/paginated?search=Budi&row_per_page=25')->assertOk()->assertJsonPath('data.data.0.id', $lead->id);
 });
+
+// --- Bulk catch-up -----------------------------------------------------------
+
+function contactedOn($at): Lead
+{
+    $lead = rhythmLead(['status' => 'contacted']);
+    $lead->forceFill(['contacted_at' => $at, 'status_changed_at' => $at])->save();
+
+    return $lead;
+}
+
+test('bulk scheduling gives contacted leads without a follow-up the step they are due for', function () {
+    Carbon::setTestNow('2026-12-21 03:00'); // Mon 10:00 WIB
+    // Status changed by hand on Saturday, nothing logged: step 1 (day 3) = Tue 09:00 WIB.
+    $byHand = contactedOn('2026-12-19 02:00');
+    // Contacted 10 days ago and step 1 overdue: due now.
+    $overdue = contactedOn('2026-12-11 02:00');
+    // Two contacts logged: step 2 (day 7) from the first one.
+    $twice = contactedOn('2026-12-18 02:00');
+    CrmActivity::create(['lead_id' => $twice->id, 'type' => 'call', 'occurred_at' => '2026-12-18 02:00']);
+    CrmActivity::create(['lead_id' => $twice->id, 'type' => 'whatsapp', 'occurred_at' => '2026-12-20 02:00']);
+    // Skipped: already has an open follow-up, not contacted, sequence done.
+    $planned = contactedOn('2026-12-19 02:00');
+    CrmActivity::create(['lead_id' => $planned->id, 'type' => 'call', 'occurred_at' => '2026-12-19 02:00', 'follow_up_at' => '2026-12-23 02:00']);
+    $interested = rhythmLead(['status' => 'interested']);
+    $done = contactedOn('2026-11-01 02:00');
+    foreach (range(1, 4) as $i) { // all 3 steps done
+        CrmActivity::create(['lead_id' => $done->id, 'type' => 'call', 'occurred_at' => "2026-11-0{$i} 02:00"]);
+    }
+
+    $ids = [$byHand->id, $overdue->id, $twice->id, $planned->id, $interested->id, $done->id];
+    $this->postJson('/api/v1/leads/bulk-follow-ups', ['ids' => $ids])
+        ->assertOk()
+        ->assertJsonPath('data.scheduled', 3)
+        ->assertJsonPath('data.skipped', ['not_contacted' => 1, 'has_follow_up' => 1, 'sequence_done' => 1]);
+
+    $open = fn (Lead $lead) => CrmActivity::where('lead_id', $lead->id)->openFollowUp()->first();
+    expect($open($byHand)->follow_up_at->toDateTimeString())->toBe('2026-12-22 02:00:00')
+        ->and($open($byHand)->type)->toBe('note')
+        ->and($open($byHand)->follow_up_note)->toStartWith('Urutan 1/3:')
+        ->and($open($overdue)->follow_up_at->toDateTimeString())->toBe('2026-12-21 03:00:00')
+        ->and($open($twice)->follow_up_at->toDateTimeString())->toBe('2026-12-25 02:00:00')
+        ->and($open($twice)->follow_up_note)->toStartWith('Urutan 2/3:')
+        ->and(CrmActivity::where('lead_id', $interested->id)->count())->toBe(0);
+
+    // Running it again changes nothing: they all have a follow-up now.
+    $this->postJson('/api/v1/leads/bulk-follow-ups', ['ids' => $ids])->assertOk()->assertJsonPath('data.scheduled', 0);
+    // A scheduled note is not a contact: the weekly follow-up count is unchanged.
+    expect(collect($this->getJson('/api/v1/leads/weekly-progress')->json('data.items'))->firstWhere('key', 'follow_ups')['done'])->toBe(0);
+});
+
+test('bulk scheduling needs a sequence and the edit permission', function () {
+    $lead = contactedOn(now());
+    $this->putJson('/api/v1/leads/settings/rhythm', ['cadence' => [], 'targets' => ['contacts' => 7, 'follow_ups' => 8, 'proposals' => 1]])->assertOk();
+    $this->postJson('/api/v1/leads/bulk-follow-ups', ['ids' => [$lead->id]])->assertStatus(422);
+
+    Sanctum::actingAs(User::factory()->create());
+    $this->postJson('/api/v1/leads/bulk-follow-ups', ['ids' => [$lead->id]])->assertForbidden();
+});
