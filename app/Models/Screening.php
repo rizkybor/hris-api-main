@@ -19,7 +19,7 @@ class Screening extends Model
 
     protected $fillable = [
         'code', 'token', 'token_expires_at', 'source', 'status', 'lang', 'contact_name', 'company', 'email', 'phone',
-        'client_id', 'screening_template_id', 'template_snapshot', 'answers', 'result', 'internal_notes',
+        'client_id', 'lead_id', 'screening_template_id', 'template_snapshot', 'answers', 'result', 'internal_notes',
         'submitted_at', 'ip_address', 'created_by',
     ];
 
@@ -56,6 +56,22 @@ class Screening extends Model
     public function items()
     {
         return $this->hasMany(ScreeningItem::class)->orderBy('sort_order')->orderBy('id');
+    }
+
+    public function lead()
+    {
+        return $this->belongsTo(Lead::class);
+    }
+
+    /** Labels of the "needs" answers, e.g. ["Sistem order", "Website"]. */
+    public function needsLabels(): array
+    {
+        $question = collect($this->template_snapshot['sections'] ?? [])->flatMap(fn ($s) => $s['questions'] ?? [])->firstWhere('key', 'needs');
+
+        return collect($question['options'] ?? [])
+            ->filter(fn ($o) => in_array($o['value'], (array) ($this->answers['needs'] ?? []), true))
+            ->map(fn ($o) => $o['label']['id'] ?? $o['value'])
+            ->values()->all();
     }
 
     public function client()

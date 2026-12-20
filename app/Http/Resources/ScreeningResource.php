@@ -32,6 +32,7 @@ class ScreeningResource extends JsonResource
             'company' => $this->company,
             'email' => $this->email,
             'phone' => $this->phone,
+            'lead_id' => $this->lead_id,
             'client' => $this->whenLoaded('client', fn () => $this->client ? ['id' => $this->client->id, 'name' => $this->client->name] : null),
             'needs' => $this->needsLabels(),
             'system_types' => $this->result['system_types'] ?? [],
