@@ -102,12 +102,42 @@ class Lead extends Model
         }
     }
 
+    /**
+     * The lead with this phone or email (business or contact person), to
+     * avoid a second lead for someone already in the list. Phones match on
+     * their last 9 digits, whatever the formatting.
+     */
+    public static function findByContact(?string $phone, ?string $email): ?self
+    {
+        $digits = preg_replace('/\D/', '', (string) $phone);
+        $tail = strlen($digits) >= 9 ? substr($digits, -9) : null;
+        $email = filled($email) ? mb_strtolower(trim($email)) : null;
+        if (! $tail && ! $email) {
+            return null;
+        }
+        $clean = fn (string $column) => "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE({$column}, ' ', ''), '-', ''), '+', ''), '.', ''), '(', ''), ')', '')";
+
+        return self::query()
+            ->where(function ($q) use ($tail, $email, $clean) {
+                if ($email) {
+                    $q->orWhereRaw('LOWER(email) = ?', [$email])->orWhereRaw('LOWER(contact_email) = ?', [$email]);
+                }
+                if ($tail) {
+                    $q->orWhereRaw($clean('phone').' LIKE ?', ['%'.$tail])->orWhereRaw($clean('contact_phone').' LIKE ?', ['%'.$tail]);
+                }
+            })
+            ->orderBy('id')
+            ->first();
+    }
+
     /** Source guessed from the place id: Serper = Google search, "manual-" = typed in the import template. */
     public static function sourceForPlaceId(?string $placeId): string
     {
         return match (true) {
             str_starts_with((string) $placeId, 'serper:') => 'google_search',
             str_starts_with((string) $placeId, 'manual-') => 'import',
+            str_starts_with((string) $placeId, 'inbound-') => 'website',
+            str_starts_with((string) $placeId, 'added-') => 'other',
             default => 'google_maps',
         };
     }
