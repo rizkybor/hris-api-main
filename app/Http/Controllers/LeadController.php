@@ -13,12 +13,14 @@ use App\Models\Lead;
 use App\Repositories\LeadRepository;
 use App\Services\Leads\LeadCsvImportService;
 use App\Services\Leads\SalesRhythm;
+use App\Support\WebsitePlatform;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controllers\HasMiddleware;
 use Illuminate\Routing\Controllers\Middleware;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Maatwebsite\Excel\Facades\Excel;
 use Spatie\Activitylog\ActivityLogStatus;
@@ -32,7 +34,7 @@ class LeadController extends Controller implements HasMiddleware
     {
         return [
             new Middleware(PermissionMiddleware::using(['leads-menu|leads-list|leads-edit|leads-delete']), only: ['getAllPaginated', 'show', 'filterOptions', 'report', 'export', 'weeklyProgress']),
-            new Middleware(PermissionMiddleware::using(['leads-edit']), only: ['update', 'bulkUpdate', 'bulkScheduleFollowUps']),
+            new Middleware(PermissionMiddleware::using(['leads-edit']), only: ['store', 'update', 'bulkUpdate', 'bulkScheduleFollowUps']),
             new Middleware(PermissionMiddleware::using(['leads-delete']), only: ['destroy', 'bulkDelete', 'deleteAll']),
             new Middleware(PermissionMiddleware::using(['leads-convert']), only: ['convertToClient']),
             new Middleware(PermissionMiddleware::using(['leads-search']), only: ['importCsv', 'findEmails', 'importTemplate']),
@@ -114,6 +116,49 @@ class LeadController extends Controller implements HasMiddleware
             return ResponseHelper::jsonResponse(true, 'Lead Retrieved Successfully', new LeadResource($this->leadRepository->getById($id)), 200);
         } catch (ModelNotFoundException $e) {
             return ResponseHelper::jsonResponse(false, 'Lead Not Found', null, 404);
+        } catch (\Throwable $e) {
+            return ResponseHelper::jsonResponse(false, 'Internal Server Error: '.$e->getMessage(), null, 500);
+        }
+    }
+
+    /**
+     * A lead typed in by sales: someone who sent an Instagram DM or a
+     * WhatsApp, a referral, a contact met at an event. Someone already in
+     * the list (same phone or email) is returned with 409 instead, unless
+     * `force` says it is really someone else.
+     */
+    public function store(Request $request)
+    {
+        $data = $request->validate([
+            ...$this->editableRules(),
+            'name' => ['required', 'string', 'max:255'],
+            'status' => ['sometimes', Rule::in(Lead::STATUSES)],
+            'website' => ['nullable', 'url:http,https', 'max:500'],
+            'force' => ['sometimes', 'boolean'],
+        ]);
+
+        // Checked on the contact person's and the business' phone/email.
+        $existing = empty($data['force'])
+            ? (Lead::findByContact($data['contact_phone'] ?? null, $data['contact_email'] ?? null) ?? Lead::findByContact($data['phone'] ?? null, $data['email'] ?? null))
+            : null;
+        if ($existing) {
+            return ResponseHelper::jsonResponse(false, "Sudah ada lead dengan nomor/email ini: {$existing->name}", new LeadResource($existing->load('client:id,name')), 409);
+        }
+
+        try {
+            $website = $data['website'] ?? null;
+            $lead = Lead::create([
+                ...collect($data)->except(['force'])->all(),
+                ...$this->withEmailSource(['email' => $data['email'] ?? null]),
+                'place_id' => 'added-'.Str::lower(Str::random(24)),
+                'status' => $data['status'] ?? 'new',
+                'source' => $data['source'] ?? 'other',
+                'has_website' => WebsitePlatform::countsAsWebsite($website),
+                'first_seen_at' => now(),
+                'last_seen_at' => now(),
+            ]);
+
+            return ResponseHelper::jsonResponse(true, 'Lead Created Successfully', new LeadResource($lead->fresh('client:id,name')), 201);
         } catch (\Throwable $e) {
             return ResponseHelper::jsonResponse(false, 'Internal Server Error: '.$e->getMessage(), null, 500);
         }

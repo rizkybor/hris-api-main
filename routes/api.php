@@ -490,6 +490,7 @@ Route::prefix('v1')
             Route::get('leads/weekly-progress', [LeadController::class, 'weeklyProgress']);
             Route::get('leads/export', [LeadController::class, 'export']);
             Route::get('leads/import-template', [LeadController::class, 'importTemplate']);
+            Route::post('leads', [LeadController::class, 'store']);
             Route::post('leads/bulk-update', [LeadController::class, 'bulkUpdate']);
             Route::post('leads/bulk-follow-ups', [LeadController::class, 'bulkScheduleFollowUps']);
             Route::post('leads/bulk-delete', [LeadController::class, 'bulkDelete']);

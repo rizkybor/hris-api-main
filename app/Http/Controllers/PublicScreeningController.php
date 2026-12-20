@@ -5,9 +5,11 @@ namespace App\Http\Controllers;
 use App\Helpers\ResponseHelper;
 use App\Models\Screening;
 use App\Models\ScreeningTemplate;
+use App\Services\Leads\InboundLead;
 use App\Services\ScreeningForm;
 use App\Services\ScreeningService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 
 /**
@@ -131,6 +133,13 @@ class PublicScreeningController extends Controller
             'ip_address' => $request->ip(),
         ]);
         $this->service->submitted($screening);
+
+        // Into Leads too (never blocks the thank-you: the screening is saved).
+        try {
+            InboundLead::fromScreening($screening->fresh(), is_string($request->input('ref')) ? mb_substr($request->input('ref'), 0, 100) : null);
+        } catch (\Throwable $e) {
+            Log::warning('Inbound lead from screening failed: '.$e->getMessage(), ['screening' => $screening->id]);
+        }
 
         return ResponseHelper::jsonResponse(true, 'Thank you', ['code' => $screening->code], 201);
     }

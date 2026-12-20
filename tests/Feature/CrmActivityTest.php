@@ -200,10 +200,11 @@ test('reminder command notifies the creator once per due follow-up', function ()
     $due = $mk(['follow_up_at' => now()->subMinutes(2), 'follow_up_note' => 'Tanya budget']);
     $mk(['follow_up_at' => now()->addHour()]); // not yet
     $mk(['follow_up_at' => now()->subDay(), 'follow_up_done_at' => now()]); // done
-    $mk(['follow_up_at' => now()->subDay(), 'created_by' => null]); // nobody to tell
+    // Made by the system (website enquiry): goes to everyone who can edit leads.
+    $mk(['follow_up_at' => now()->subDay(), 'created_by' => null]);
 
     $this->artisan('crm:send-follow-up-reminders')->assertSuccessful();
-    Notification::assertSentToTimes($this->user, CrmFollowUpDue::class, 1);
+    Notification::assertSentToTimes($this->user, CrmFollowUpDue::class, 2);
     Notification::assertSentTo($this->user, CrmFollowUpDue::class, function ($n) use ($due) {
         $data = $n->toArray($this->user);
 
@@ -213,7 +214,7 @@ test('reminder command notifies the creator once per due follow-up', function ()
     });
 
     $this->artisan('crm:send-follow-up-reminders')->assertSuccessful();
-    Notification::assertSentToTimes($this->user, CrmFollowUpDue::class, 1);
+    Notification::assertSentToTimes($this->user, CrmFollowUpDue::class, 2); // each reminded once
 });
 
 test('the API stores +07:00 times as the same moment', function () {
